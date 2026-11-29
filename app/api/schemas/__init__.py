@@ -4,10 +4,15 @@ from app.api.schemas.asset import AssetOut
 from app.api.schemas.common import HealthResponse, MessageResponse
 from app.api.schemas.corridor import CorridorOut
 from app.api.schemas.dashboard import (
+    AirportDashboardOut,
+    BuildingsDashboardOut,
     CommunicationsDashboardOut,
     CorridorDashboardOut,
     GasDashboardOut,
     PowerDashboardOut,
+    RailDashboardOut,
+    RenewablesDashboardOut,
+    RoadDashboardOut,
     WaterDashboardOut,
 )
 from app.api.schemas.telemetry import (
@@ -34,5 +39,10 @@ __all__ = [
     "PowerDashboardOut",
     "GasDashboardOut",
     "CommunicationsDashboardOut",
+    "RoadDashboardOut",
+    "BuildingsDashboardOut",
+    "RenewablesDashboardOut",
+    "AirportDashboardOut",
+    "RailDashboardOut",
     "CorridorDashboardOut",
 ]

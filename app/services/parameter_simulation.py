@@ -1,8 +1,11 @@
 """
-Parameter what-if rules (Phase 14.14 + Gas + Communications extensions).
+Parameter what-if rules (Phase 14.14 + Gas + Communications + Road + Buildings +
+Renewables + Airport + Rail).
 
 Transparent, explainable operational projections using existing Water/Power/Gas/
-Communications threshold bands. Not a physics solver. Not random.
+Communications/Road/Buildings/Renewables/Airport/Rail threshold bands. Not a physics
+solver. Not random. Not a traffic microsimulation, BMS, plant, grid-code,
+airside / ICAO, traction-power-flow, interlocking, or CENELEC model.
 """
 
 from __future__ import annotations
@@ -10,9 +13,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.utilities.airport import health as airport_health
+from app.utilities.airport.metrics import ASSET_TYPE_METRICS as AIRPORT_ASSET_TYPE_METRICS
+from app.utilities.buildings import health as buildings_health
+from app.utilities.buildings.metrics import ASSET_TYPE_METRICS as BUILDINGS_ASSET_TYPE_METRICS
 from app.utilities.communications import health as communications_health
 from app.utilities.gas import health as gas_health
 from app.utilities.power import health as power_health
+from app.utilities.rail import health as rail_health
+from app.utilities.rail.metrics import ASSET_TYPE_METRICS as RAIL_ASSET_TYPE_METRICS
+from app.utilities.renewables import health as renewables_health
+from app.utilities.renewables.metrics import ASSET_TYPE_METRICS as RENEWABLES_ASSET_TYPE_METRICS
+from app.utilities.road import health as road_health
 from app.utilities.water import health as water_health
 
 # Supported parameter keys by utility (only if baseline telemetry exists).
@@ -35,6 +47,51 @@ COMMUNICATIONS_PARAMETERS = (
     "cabinet_temp_c",
     "power_draw_w",
 )
+# traffic_volume_vph is intentionally excluded — contextual only in Road health.
+ROAD_PARAMETERS = (
+    "congestion_index",
+    "avg_speed_kmh",
+    "surface_condition_index",
+    "lane_availability",
+)
+# Locked Buildings twin catalog (U1.9) — availability = live baseline ∩ type subset.
+BUILDINGS_PARAMETERS = (
+    "space_temp_c",
+    "hvac_load_pct",
+    "power_draw_kw",
+    "fire_panel_ok",
+    "service_up",
+)
+# Locked Renewables twin catalog (U2.9) — availability = live baseline ∩ type subset.
+RENEWABLES_PARAMETERS = (
+    "active_power_kw",
+    "energy_today_kwh",
+    "solar_irradiance_wm2",
+    "wind_speed_ms",
+    "inverter_efficiency_pct",
+    "inverter_online",
+)
+# Locked Airport twin catalog (U3.9) — availability = live baseline ∩ type subset.
+AIRPORT_PARAMETERS = (
+    "power_draw_kw",
+    "lighting_ok",
+    "fuel_level_pct",
+    "fuel_system_ok",
+    "space_temp_c",
+    "hvac_load_pct",
+    "drainage_level_pct",
+    "pump_online",
+)
+# Locked Rail twin catalog (U4.9) — availability = live baseline ∩ type subset.
+RAIL_PARAMETERS = (
+    "power_draw_kw",
+    "signal_ok",
+    "interlocking_ok",
+    "traction_load_pct",
+    "voltage_kv",
+    "substation_online",
+    "siding_occupancy_pct",
+)
 
 # Relative-band metrics → Asset.profile nominal field (same as live health).
 GAS_NOMINAL_PROFILE_KEYS: dict[str, str] = {
@@ -45,21 +102,49 @@ COMMUNICATIONS_NOMINAL_PROFILE_KEYS: dict[str, str] = {
     "link_rtt_ms": "nominal_link_rtt_ms",
     "power_draw_w": "nominal_power_draw_w",
 }
+BUILDINGS_NOMINAL_PROFILE_KEYS: dict[str, str] = {
+    "power_draw_kw": "nominal_power_draw_kw",
+}
+RENEWABLES_NOMINAL_PROFILE_KEYS: dict[str, str] = {
+    "active_power_kw": "nominal_active_power_kw",
+    "inverter_efficiency_pct": "nominal_inverter_efficiency_pct",
+}
+AIRPORT_NOMINAL_PROFILE_KEYS: dict[str, str] = {
+    "power_draw_kw": "nominal_power_draw_kw",
+    "fuel_level_pct": "nominal_fuel_level_pct",
+    "hvac_load_pct": "nominal_hvac_load_pct",
+    "drainage_level_pct": "nominal_drainage_level_pct",
+}
+RAIL_NOMINAL_PROFILE_KEYS: dict[str, str] = {
+    "power_draw_kw": "nominal_power_draw_kw",
+    "traction_load_pct": "nominal_traction_load_pct",
+    "voltage_kv": "nominal_voltage_kv",
+    "siding_occupancy_pct": "nominal_siding_occupancy_pct",
+}
 
 _PARAMETER_CATALOGS: dict[str, tuple[str, ...]] = {
     "power": POWER_PARAMETERS,
     "water": WATER_PARAMETERS,
     "gas": GAS_PARAMETERS,
     "communications": COMMUNICATIONS_PARAMETERS,
+    "road": ROAD_PARAMETERS,
+    "buildings": BUILDINGS_PARAMETERS,
+    "renewables": RENEWABLES_PARAMETERS,
+    "airport": AIRPORT_PARAMETERS,
+    "rail": RAIL_PARAMETERS,
 }
 
-_COMM_CONDITION_RISK = {
+# Live condition vocabulary used by Communications and Road health modules.
+_LIVE_CONDITION_RISK = {
     "healthy": "low",
     "warning": "medium",
     "high_risk": "high",
     "critical": "critical",
     "unavailable": "critical",
 }
+
+# Backward-compatible alias (Communications tests / callers).
+_COMM_CONDITION_RISK = _LIVE_CONDITION_RISK
 
 
 @dataclass(frozen=True)
@@ -98,11 +183,16 @@ def list_supported_parameters(utility_kind: str, available_metrics: set[str]) ->
 
 
 def nominal_from_profile(parameter: str, profile: dict[str, Any] | None) -> float | None:
-    """Resolve Gas/Communications profile nominal for relative-band parameters."""
+    """Resolve Gas/Communications/Buildings/Renewables/Airport/Rail profile nominal for relative bands."""
     if not profile:
         return None
-    key = GAS_NOMINAL_PROFILE_KEYS.get(parameter) or COMMUNICATIONS_NOMINAL_PROFILE_KEYS.get(
-        parameter
+    key = (
+        GAS_NOMINAL_PROFILE_KEYS.get(parameter)
+        or COMMUNICATIONS_NOMINAL_PROFILE_KEYS.get(parameter)
+        or BUILDINGS_NOMINAL_PROFILE_KEYS.get(parameter)
+        or RENEWABLES_NOMINAL_PROFILE_KEYS.get(parameter)
+        or AIRPORT_NOMINAL_PROFILE_KEYS.get(parameter)
+        or RAIL_NOMINAL_PROFILE_KEYS.get(parameter)
     )
     if not key:
         return None
@@ -142,7 +232,42 @@ def project_parameter(
             param,
             "Scenario unavailable for this parameter (not supported for Communications).",
         )
-    if kind not in {"water", "power", "gas", "communications"}:
+    if kind == "road" and param not in ROAD_PARAMETERS:
+        return _unavailable(
+            param,
+            "Scenario unavailable for this parameter (not supported for Road).",
+        )
+    if kind == "buildings" and param not in BUILDINGS_PARAMETERS:
+        return _unavailable(
+            param,
+            "Scenario unavailable for this parameter (not supported for Buildings).",
+        )
+    if kind == "renewables" and param not in RENEWABLES_PARAMETERS:
+        return _unavailable(
+            param,
+            "Scenario unavailable for this parameter (not supported for Renewables).",
+        )
+    if kind == "airport" and param not in AIRPORT_PARAMETERS:
+        return _unavailable(
+            param,
+            "Scenario unavailable for this parameter (not supported for Airport).",
+        )
+    if kind == "rail" and param not in RAIL_PARAMETERS:
+        return _unavailable(
+            param,
+            "Scenario unavailable for this parameter (not supported for Rail).",
+        )
+    if kind not in {
+        "water",
+        "power",
+        "gas",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+        "rail",
+    }:
         return _unavailable(param, "Scenario unavailable for this utility.")
 
     if baseline_value is None:
@@ -155,6 +280,7 @@ def project_parameter(
         projected = float(absolute_value)
         change_note = f"absolute value set to {projected}"
     elif delta_percent is not None:
+        # Framework convention: X_projected = X_baseline × (1 + delta_percent / 100)
         projected = float(baseline_value) * (1.0 + float(delta_percent) / 100.0)
         change_note = f"changed by {delta_percent:+.1f}%"
     else:
@@ -176,6 +302,50 @@ def project_parameter(
         )
     if kind == "communications":
         return _project_communications(
+            param,
+            baseline,
+            projected,
+            change_note,
+            asset_type=asset_type,
+            nominal_value=nominal_value,
+        )
+    if kind == "road":
+        return _project_road(
+            param,
+            baseline,
+            projected,
+            change_note,
+            asset_type=asset_type,
+        )
+    if kind == "buildings":
+        return _project_buildings(
+            param,
+            baseline,
+            projected,
+            change_note,
+            asset_type=asset_type,
+            nominal_value=nominal_value,
+        )
+    if kind == "renewables":
+        return _project_renewables(
+            param,
+            baseline,
+            projected,
+            change_note,
+            asset_type=asset_type,
+            nominal_value=nominal_value,
+        )
+    if kind == "airport":
+        return _project_airport(
+            param,
+            baseline,
+            projected,
+            change_note,
+            asset_type=asset_type,
+            nominal_value=nominal_value,
+        )
+    if kind == "rail":
+        return _project_rail(
             param,
             baseline,
             projected,
@@ -638,7 +808,7 @@ def _project_communications(
         has_telemetry=True,
         link_up=link_up_for_condition,
     )
-    risk = _COMM_CONDITION_RISK.get(condition, "medium")
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
     potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
 
     refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
@@ -761,6 +931,1019 @@ def _project_communications(
     )
 
 
+def _clamp_road_parameter(param: str, value: float) -> float:
+    """Clamp projected Road metrics to documented valid domains."""
+    if param == "congestion_index":
+        return max(0.0, min(1.0, value))
+    if param == "avg_speed_kmh":
+        return max(0.0, value)
+    if param == "surface_condition_index":
+        return max(0.0, min(100.0, value))
+    if param == "lane_availability":
+        return max(0.0, min(1.0, value))
+    return value
+
+
+def _project_road(
+    param: str,
+    baseline: float,
+    projected: float,
+    change_note: str,
+    *,
+    asset_type: str,
+) -> ParameterProjection:
+    """
+    Project Road condition using ``app.utilities.road.health``.
+
+    Single-parameter what-if: clamp to valid domain, evaluate alerts for the
+    projected metric only, then ``condition_from_alerts`` (same precedence as
+    live Road health). Condition vocabulary matches live Road:
+    healthy | warning | high_risk | critical | unavailable.
+
+    Not a traffic microsimulation, LOS model, or corridor routing engine.
+    ``traffic_volume_vph`` is not a supported projection parameter.
+    """
+    if param not in ROAD_PARAMETERS:
+        return _unavailable(param, "Scenario unavailable for this parameter (not supported for Road).")
+
+    unit = _unit_for(param)
+    clamped = round(_clamp_road_parameter(param, float(projected)), 2)
+    if abs(clamped - float(projected)) > 1e-9:
+        change_note = f"{change_note}; clamped to valid domain → {clamped}"
+    projected = clamped
+
+    metrics: dict[str, float] = {param: float(projected)}
+    alerts = road_health.evaluate_alerts(metrics, asset_type=asset_type)
+    condition = road_health.condition_from_alerts(alerts, has_telemetry=True)
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
+    potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
+
+    refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
+    type_note = f"asset_type={asset_type or 'n/a'}"
+
+    if param == "congestion_index":
+        refs.extend(
+            [
+                f"CONGESTION_WARN={road_health.CONGESTION_WARN}",
+                f"CONGESTION_HIGH={road_health.CONGESTION_HIGH}",
+                f"CONGESTION_CRITICAL={road_health.CONGESTION_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Restore usable Road telemetry before interpreting congestion.",
+            "critical": "Treat as severe congestion; prepare incident / diversion response.",
+            "high_risk": "Increase corridor monitoring; prepare traffic management options.",
+            "warning": "Watch congestion trend; verify no planned lane closures.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Congestion index {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Higher is worse. Road health bands warn≥{road_health.CONGESTION_WARN}, "
+            f"high≥{road_health.CONGESTION_HIGH}, "
+            f"critical≥{road_health.CONGESTION_CRITICAL} ({type_note}). "
+            "Parameter threshold projection — not a traffic-flow simulation."
+        )
+    elif param == "avg_speed_kmh":
+        refs.extend(
+            [
+                f"SPEED_WARN={road_health.SPEED_WARN}",
+                f"SPEED_HIGH={road_health.SPEED_HIGH}",
+                f"SPEED_CRITICAL={road_health.SPEED_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Restore usable Road telemetry before interpreting speed.",
+            "critical": "Treat as severe speed drop; inspect incident / blockage risk.",
+            "high_risk": "Investigate low average speed; check adjacent segments.",
+            "warning": "Monitor average speed trend closely.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Average speed {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Lower is worse. Road health bands warn≤{road_health.SPEED_WARN}, "
+            f"high≤{road_health.SPEED_HIGH}, "
+            f"critical≤{road_health.SPEED_CRITICAL} km/h ({type_note}). "
+            "Parameter threshold projection — not a traffic-flow simulation."
+        )
+    elif param == "surface_condition_index":
+        refs.extend(
+            [
+                f"SURFACE_WARN={road_health.SURFACE_WARN}",
+                f"SURFACE_HIGH={road_health.SURFACE_HIGH}",
+                f"SURFACE_CRITICAL={road_health.SURFACE_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Restore usable Road telemetry before interpreting surface condition.",
+            "critical": "Urgent pavement inspection; consider temporary speed / lane controls.",
+            "high_risk": "Schedule surface inspection; verify maintenance backlog.",
+            "warning": "Watch surface condition trend; plan maintenance window.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Surface condition {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Lower is worse. Road health bands warn≤{road_health.SURFACE_WARN}, "
+            f"high≤{road_health.SURFACE_HIGH}, "
+            f"critical≤{road_health.SURFACE_CRITICAL} ({type_note}). "
+            "Parameter threshold projection — not a pavement engineering model."
+        )
+    elif param == "lane_availability":
+        refs.extend(
+            [
+                f"LANE_WARN={road_health.LANE_WARN}",
+                f"LANE_HIGH={road_health.LANE_HIGH}",
+                f"LANE_CRITICAL={road_health.LANE_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Restore usable Road telemetry before interpreting lane availability.",
+            "critical": "Treat as severe capacity loss; coordinate incident / maintenance response.",
+            "high_risk": "Investigate reduced lane availability; check work zones.",
+            "warning": "Monitor lane availability; verify planned closures.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Lane availability {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Lower is worse. Road health bands warn≤{road_health.LANE_WARN}, "
+            f"high≤{road_health.LANE_HIGH}, "
+            f"critical≤{road_health.LANE_CRITICAL} ({type_note}). "
+            "Parameter threshold projection — not a capacity / routing simulation."
+        )
+    else:
+        return _unavailable(param, "Scenario unavailable for this parameter (not supported for Road).")
+
+    return ParameterProjection(
+        available=True,
+        parameter=param,
+        baseline_value=baseline,
+        projected_value=projected,
+        unit=unit,
+        condition=condition,
+        potential_alert=potential_alert,
+        potential_risk=risk,
+        explanation=explanation,
+        recommended_action=action,
+        rule_refs=refs,
+    )
+
+
+def _clamp_buildings_parameter(param: str, value: float) -> float:
+    """Clamp projected Buildings metrics to documented POC domains."""
+    if param in {"fire_panel_ok", "service_up"}:
+        # Discrete states — same <0.5 fault semantics as live Buildings health.
+        return 1.0 if float(value) >= buildings_health.FIRE_PANEL_FAULT else 0.0
+    if param == "space_temp_c":
+        return max(0.0, min(50.0, value))
+    if param == "hvac_load_pct":
+        return max(0.0, min(100.0, value))
+    if param == "power_draw_kw":
+        return max(0.0, value)
+    return value
+
+
+def _project_buildings(
+    param: str,
+    baseline: float,
+    projected: float,
+    change_note: str,
+    *,
+    asset_type: str,
+    nominal_value: float | None,
+) -> ParameterProjection:
+    """
+    Project Buildings condition using ``app.utilities.buildings.health``.
+
+    Single-parameter what-if: clamp to POC domain, evaluate alerts for the
+    projected metric (holding type-relevant discretes at OK/up when not the
+    projected key), then ``condition_from_alerts`` (same precedence as live).
+
+    Not a BMS / life-safety / facilities physics model.
+    POC ASSUMPTION — NOT BMS STANDARD.
+    """
+    if param not in BUILDINGS_PARAMETERS:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Buildings)."
+        )
+
+    unit = _unit_for(param)
+    clamped = round(_clamp_buildings_parameter(param, float(projected)), 2)
+    if abs(clamped - float(projected)) > 1e-9:
+        change_note = f"{change_note}; clamped to valid domain → {clamped}"
+    projected = clamped
+
+    type_keys = set(BUILDINGS_ASSET_TYPE_METRICS.get(asset_type, []))
+    metrics: dict[str, float] = {param: float(projected)}
+    # Hold healthy discretes for interpretability when projecting continuous keys
+    # (mirrors Comm holding link_up=1.0 when not projecting link).
+    if param != "fire_panel_ok" and "fire_panel_ok" in type_keys:
+        metrics["fire_panel_ok"] = 1.0
+    if param != "service_up" and "service_up" in type_keys:
+        metrics["service_up"] = 1.0
+
+    nominals: dict[str, float] = {}
+    nominal_note = ""
+    if param == "power_draw_kw":
+        nominal = float(nominal_value) if nominal_value is not None else None
+        if nominal is None or abs(nominal) < 1e-9:
+            nominal = baseline if abs(baseline) >= 1e-9 else None
+            nominal_note = "profile nominal unavailable — using live baseline as nominal"
+        else:
+            nominal_note = f"profile nominal={round(nominal, 2)}{unit}"
+        if nominal is None:
+            return _unavailable(
+                param,
+                "Scenario unavailable for this parameter "
+                "(no nominal_power_draw_kw or usable baseline).",
+            )
+        nominals["nominal_power_draw_kw"] = float(nominal)
+
+    alerts = buildings_health.evaluate_alerts(
+        metrics,
+        asset_type=asset_type,
+        nominals=nominals,
+    )
+    condition = buildings_health.condition_from_alerts(
+        alerts,
+        has_telemetry=True,
+        fire_panel_ok=metrics.get("fire_panel_ok"),
+        service_up=metrics.get("service_up"),
+    )
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
+    potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
+
+    refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
+    type_note = f"asset_type={asset_type or 'n/a'}"
+    poc = "POC ASSUMPTION — NOT BMS STANDARD."
+
+    if param == "space_temp_c":
+        refs.extend(
+            [
+                f"TEMP_WARN={buildings_health.TEMP_WARN}",
+                f"TEMP_HIGH={buildings_health.TEMP_HIGH}",
+                f"TEMP_CRITICAL={buildings_health.TEMP_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Service down — restore building service before interpreting temperature.",
+            "critical": "Urgent thermal inspection; verify HVAC / occupancy load.",
+            "high_risk": "Investigate elevated space temperature; check HVAC response.",
+            "warning": "Monitor space temperature trend closely.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Space temperature {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Buildings health bands warn≥{buildings_health.TEMP_WARN}, "
+            f"high≥{buildings_health.TEMP_HIGH}, "
+            f"critical≥{buildings_health.TEMP_CRITICAL} °C ({type_note}). {poc}"
+        )
+    elif param == "hvac_load_pct":
+        refs.extend(
+            [
+                f"LOAD_WARN={buildings_health.LOAD_WARN}",
+                f"LOAD_HIGH={buildings_health.LOAD_HIGH}",
+                f"LOAD_CRITICAL={buildings_health.LOAD_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Service down — restore building service before interpreting HVAC load.",
+            "critical": "Treat as severe HVAC plant stress; inspect plant capacity.",
+            "high_risk": "Investigate high HVAC load; verify setpoints and demand.",
+            "warning": "Watch HVAC load trend; verify no planned maintenance.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"HVAC load {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Buildings health bands warn≥{buildings_health.LOAD_WARN}, "
+            f"high≥{buildings_health.LOAD_HIGH}, "
+            f"critical≥{buildings_health.LOAD_CRITICAL}% ({type_note}). {poc}"
+        )
+    elif param == "power_draw_kw":
+        refs.extend(
+            [
+                f"POWER_REL_WARN={buildings_health.POWER_REL_WARN}",
+                f"POWER_REL_HIGH={buildings_health.POWER_REL_HIGH}",
+                f"POWER_REL_CRITICAL={buildings_health.POWER_REL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Service down — restore building service; verify power separately.",
+            "critical": "Investigate power draw anomaly vs nominal; inspect feeders / plant.",
+            "high_risk": "Verify power draw vs nominal; check HVAC / utility load.",
+            "warning": "Watch power draw deviation from nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Power draw {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Secondary relative deviation vs nominal ({nominal_note}); "
+            f"warn≥{buildings_health.POWER_REL_WARN:.0%}, "
+            f"high≥{buildings_health.POWER_REL_HIGH:.0%}, "
+            f"critical≥{buildings_health.POWER_REL_CRITICAL:.0%} ({type_note}). {poc}"
+        )
+    elif param == "fire_panel_ok":
+        refs.append(f"FIRE_PANEL_FAULT={buildings_health.FIRE_PANEL_FAULT}")
+        action = (
+            "Fire panel projected fault/alarm — treat as critical life-safety follow-up "
+            "(POC — not certified life-safety guidance)."
+            if condition == "critical"
+            else "Continue normal monitoring of fire panel status."
+        )
+        explanation = (
+            f"Fire panel OK {baseline} → {projected} ({change_note}). "
+            f"Buildings health: fire_panel_ok < {buildings_health.FIRE_PANEL_FAULT} ⇒ "
+            f"condition critical (dominates continuous bands) ({type_note}). {poc}"
+        )
+    elif param == "service_up":
+        refs.append(f"SERVICE_DOWN={buildings_health.SERVICE_DOWN}")
+        action = (
+            "Building service projected down — restore service before interpreting "
+            "other Buildings metrics."
+            if condition == "unavailable"
+            else "Continue normal monitoring of building service availability."
+        )
+        explanation = (
+            f"Service up {baseline} → {projected} ({change_note}). "
+            f"Buildings health: service_up < {buildings_health.SERVICE_DOWN} ⇒ "
+            f"condition unavailable (dominates other severities) ({type_note}). {poc}"
+        )
+    else:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Buildings)."
+        )
+
+    return ParameterProjection(
+        available=True,
+        parameter=param,
+        baseline_value=baseline,
+        projected_value=projected,
+        unit=unit,
+        condition=condition,
+        potential_alert=potential_alert,
+        potential_risk=risk,
+        explanation=explanation,
+        recommended_action=action,
+        rule_refs=refs,
+    )
+
+
+def _clamp_renewables_parameter(param: str, value: float) -> float:
+    """Clamp projected Renewables metrics to documented POC domains (sim-aligned)."""
+    if param == "inverter_online":
+        return 1.0 if float(value) >= renewables_health.INVERTER_OFFLINE else 0.0
+    if param == "inverter_efficiency_pct":
+        return max(0.0, min(100.0, value))
+    if param == "active_power_kw":
+        return max(0.0, min(1200.0, value))
+    if param == "energy_today_kwh":
+        return max(0.0, min(50_000.0, value))
+    if param == "solar_irradiance_wm2":
+        return max(0.0, min(1200.0, value))
+    if param == "wind_speed_ms":
+        return max(0.0, min(40.0, value))
+    return value
+
+
+def _project_renewables(
+    param: str,
+    baseline: float,
+    projected: float,
+    change_note: str,
+    *,
+    asset_type: str,
+    nominal_value: float | None,
+) -> ParameterProjection:
+    """
+    Project Renewables condition using ``app.utilities.renewables.health``.
+
+    Single-parameter what-if: clamp to POC domain, evaluate alerts for the
+    projected metric (holding ``inverter_online=1.0`` when not the projected key),
+    then ``condition_from_alerts`` (same precedence as live).
+
+    Not a plant / grid-code / power-flow physics model.
+    POC ASSUMPTION — NOT CERTIFIED PLANT / GRID-CODE MODEL.
+    """
+    if param not in RENEWABLES_PARAMETERS:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Renewables)."
+        )
+
+    unit = _unit_for(param)
+    clamped = round(_clamp_renewables_parameter(param, float(projected)), 2)
+    if abs(clamped - float(projected)) > 1e-9:
+        change_note = f"{change_note}; clamped to valid domain → {clamped}"
+    projected = clamped
+
+    type_keys = set(RENEWABLES_ASSET_TYPE_METRICS.get(asset_type, []))
+    metrics: dict[str, float] = {param: float(projected)}
+    # Hold inverter online when projecting continuous keys (Buildings discrete-hold parity).
+    if param != "inverter_online" and "inverter_online" in type_keys:
+        metrics["inverter_online"] = 1.0
+
+    nominals: dict[str, float] = {}
+    nominal_note = ""
+    if param in {"active_power_kw", "inverter_efficiency_pct"}:
+        profile_key = RENEWABLES_NOMINAL_PROFILE_KEYS[param]
+        nominal = float(nominal_value) if nominal_value is not None else None
+        if nominal is None or abs(nominal) < 1e-9:
+            nominal = baseline if abs(baseline) >= 1e-9 else None
+            nominal_note = "profile nominal unavailable — using live baseline as nominal"
+        else:
+            nominal_note = f"profile nominal={round(nominal, 2)}{unit}"
+        if nominal is None:
+            return _unavailable(
+                param,
+                f"Scenario unavailable for this parameter (no {profile_key} or usable baseline).",
+            )
+        nominals[profile_key] = float(nominal)
+
+    alerts = renewables_health.evaluate_alerts(
+        metrics,
+        asset_type=asset_type,
+        nominals=nominals,
+    )
+    condition = renewables_health.condition_from_alerts(
+        alerts,
+        has_telemetry=True,
+        inverter_online=metrics.get("inverter_online"),
+    )
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
+    potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
+
+    refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
+    type_note = f"asset_type={asset_type or 'n/a'}"
+    poc = "POC ASSUMPTION — NOT CERTIFIED PLANT / GRID-CODE MODEL."
+
+    if param == "inverter_online":
+        refs.append(f"INVERTER_OFFLINE={renewables_health.INVERTER_OFFLINE}")
+        action = (
+            "Inverter projected offline — restore station path before interpreting "
+            "generation metrics (POC — not grid-code guidance)."
+            if condition == "unavailable"
+            else "Continue normal monitoring of inverter online status."
+        )
+        explanation = (
+            f"Inverter online {baseline} → {projected} ({change_note}). "
+            f"Renewables health: inverter_online < {renewables_health.INVERTER_OFFLINE} ⇒ "
+            f"condition unavailable (dominates continuous bands) ({type_note}). {poc}"
+        )
+    elif param == "active_power_kw":
+        refs.extend(
+            [
+                f"POWER_SHORTFALL_WARN={renewables_health.POWER_SHORTFALL_WARN}",
+                f"POWER_SHORTFALL_HIGH={renewables_health.POWER_SHORTFALL_HIGH}",
+                f"POWER_SHORTFALL_CRITICAL={renewables_health.POWER_SHORTFALL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Inverter offline — restore station path before interpreting power.",
+            "critical": "Investigate severe generation shortfall vs nominal.",
+            "high_risk": "Verify active power shortfall vs nominal; check plant availability.",
+            "warning": "Watch active power shortfall vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Active power {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Generation shortfall vs nominal ({nominal_note}); "
+            f"warn≥{renewables_health.POWER_SHORTFALL_WARN:.0%}, "
+            f"high≥{renewables_health.POWER_SHORTFALL_HIGH:.0%}, "
+            f"critical≥{renewables_health.POWER_SHORTFALL_CRITICAL:.0%} under-production "
+            f"({type_note}). {poc}"
+        )
+    elif param == "inverter_efficiency_pct":
+        refs.extend(
+            [
+                f"EFF_DROP_WARN={renewables_health.EFF_DROP_WARN}",
+                f"EFF_DROP_HIGH={renewables_health.EFF_DROP_HIGH}",
+                f"EFF_DROP_CRITICAL={renewables_health.EFF_DROP_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Inverter offline — restore before interpreting efficiency.",
+            "critical": "Investigate inverter efficiency collapse vs nominal.",
+            "high_risk": "Verify inverter efficiency shortfall; check thermal / conversion path.",
+            "warning": "Watch inverter efficiency vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Inverter efficiency {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Shortfall vs nominal ({nominal_note}); "
+            f"warn≥{renewables_health.EFF_DROP_WARN} pts, "
+            f"high≥{renewables_health.EFF_DROP_HIGH} pts, "
+            f"critical≥{renewables_health.EFF_DROP_CRITICAL} pts ({type_note}). {poc}"
+        )
+    elif param == "solar_irradiance_wm2":
+        refs.extend(
+            [
+                f"IRRADIANCE_LOW_WARN={renewables_health.IRRADIANCE_LOW_WARN}",
+                f"IRRADIANCE_LOW_HIGH={renewables_health.IRRADIANCE_LOW_HIGH}",
+            ]
+        )
+        action = {
+            "high_risk": "Review low irradiance with stressed output pairing.",
+            "warning": "Monitor irradiance vs output stress.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Solar irradiance {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Resource bands warn≤{renewables_health.IRRADIANCE_LOW_WARN}, "
+            f"high≤{renewables_health.IRRADIANCE_LOW_HIGH} W/m² only escalate with "
+            f"power shortfall ({type_note}). {poc}"
+        )
+    elif param == "wind_speed_ms":
+        refs.extend(
+            [
+                f"WIND_LOW_WARN={renewables_health.WIND_LOW_WARN}",
+                f"WIND_HIGH_WARN={renewables_health.WIND_HIGH_WARN}",
+                f"WIND_EXTREME={renewables_health.WIND_EXTREME}",
+            ]
+        )
+        action = {
+            "high_risk": "Review extreme wind with stressed output pairing.",
+            "warning": "Monitor elevated wind vs output stress.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Wind speed {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Resource bands low≤{renewables_health.WIND_LOW_WARN}, "
+            f"elevated≥{renewables_health.WIND_HIGH_WARN}, "
+            f"extreme≥{renewables_health.WIND_EXTREME} m/s only escalate with "
+            f"power shortfall ({type_note}). {poc}"
+        )
+    elif param == "energy_today_kwh":
+        refs.append("energy_today_kwh=counter_proxy_ignored_for_harsh_condition")
+        action = "Continue normal monitoring — energy_today is a daily counter proxy."
+        explanation = (
+            f"Energy today {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Catalog-honest what-if only: energy_today_kwh does **not** drive harsh "
+            f"live Renewables condition (U2.4) ({type_note}). {poc}"
+        )
+    else:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Renewables)."
+        )
+
+    return ParameterProjection(
+        available=True,
+        parameter=param,
+        baseline_value=baseline,
+        projected_value=projected,
+        unit=unit,
+        condition=condition,
+        potential_alert=potential_alert,
+        potential_risk=risk,
+        explanation=explanation,
+        recommended_action=action,
+        rule_refs=refs,
+    )
+
+
+def _clamp_airport_parameter(param: str, value: float) -> float:
+    """Clamp projected Airport metrics to documented POC domains (sim-aligned)."""
+    if param in {"lighting_ok", "fuel_system_ok", "pump_online"}:
+        return 1.0 if float(value) >= airport_health.DISCRETE_OFFLINE else 0.0
+    if param in {"fuel_level_pct", "hvac_load_pct", "drainage_level_pct"}:
+        return max(0.0, min(100.0, value))
+    if param == "power_draw_kw":
+        return max(0.0, value)
+    if param == "space_temp_c":
+        # POC clamp aligned with Airport simulator bounds (10–40).
+        return max(10.0, min(40.0, value))
+    return value
+
+
+def _project_airport(
+    param: str,
+    baseline: float,
+    projected: float,
+    change_note: str,
+    *,
+    asset_type: str,
+    nominal_value: float | None,
+) -> ParameterProjection:
+    """
+    Project Airport condition using ``app.utilities.airport.health``.
+
+    Single-parameter what-if: clamp to POC domain, evaluate alerts for the
+    projected metric (holding type-relevant discretes at 1.0 when not the
+    projected key), then ``condition_from_alerts`` (same precedence as live).
+
+    Not an airside / ICAO / fuel-physics solver.
+    POC ASSUMPTION — NOT AIRSIDE / ICAO / FUEL-QA STANDARD.
+    """
+    if param not in AIRPORT_PARAMETERS:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Airport)."
+        )
+
+    unit = _unit_for(param)
+    clamped = round(_clamp_airport_parameter(param, float(projected)), 2)
+    if abs(clamped - float(projected)) > 1e-9:
+        change_note = f"{change_note}; clamped to valid domain → {clamped}"
+    projected = clamped
+
+    type_keys = set(AIRPORT_ASSET_TYPE_METRICS.get(asset_type, []))
+    metrics: dict[str, float] = {param: float(projected)}
+    # Hold healthy discretes when projecting continuous (or other discrete) keys.
+    for discrete in ("lighting_ok", "fuel_system_ok", "pump_online"):
+        if param != discrete and discrete in type_keys:
+            metrics[discrete] = 1.0
+
+    nominals: dict[str, float] = {}
+    nominal_note = ""
+    if param in AIRPORT_NOMINAL_PROFILE_KEYS:
+        profile_key = AIRPORT_NOMINAL_PROFILE_KEYS[param]
+        nominal = float(nominal_value) if nominal_value is not None else None
+        if nominal is None or abs(nominal) < 1e-9:
+            nominal = baseline if abs(baseline) >= 1e-9 else None
+            nominal_note = "profile nominal unavailable — using live baseline as nominal"
+        else:
+            nominal_note = f"profile nominal={round(nominal, 2)}{unit}"
+        if nominal is None:
+            return _unavailable(
+                param,
+                f"Scenario unavailable for this parameter (no {profile_key} or usable baseline).",
+            )
+        nominals[profile_key] = float(nominal)
+
+    alerts = airport_health.evaluate_alerts(
+        metrics,
+        asset_type=asset_type,
+        nominals=nominals,
+    )
+    condition = airport_health.condition_from_alerts(
+        alerts,
+        has_telemetry=True,
+        lighting_ok=metrics.get("lighting_ok"),
+        fuel_system_ok=metrics.get("fuel_system_ok"),
+        pump_online=metrics.get("pump_online"),
+    )
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
+    potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
+
+    refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
+    type_note = f"asset_type={asset_type or 'n/a'}"
+    poc = "POC ASSUMPTION — NOT AIRSIDE / ICAO / FUEL-QA STANDARD."
+
+    if param in {"lighting_ok", "fuel_system_ok", "pump_online"}:
+        refs.append(f"DISCRETE_OFFLINE={airport_health.DISCRETE_OFFLINE}")
+        label = {
+            "lighting_ok": "Airfield lighting",
+            "fuel_system_ok": "Fuel system",
+            "pump_online": "Drainage pump",
+        }[param]
+        action = (
+            f"{label} projected offline — restore path before interpreting continuous "
+            "Airport metrics (POC — not airside / ICAO guidance)."
+            if condition == "unavailable"
+            else f"Continue normal monitoring of {param}."
+        )
+        explanation = (
+            f"{label} {baseline} → {projected} ({change_note}). "
+            f"Airport health: {param} < {airport_health.DISCRETE_OFFLINE} ⇒ "
+            f"condition unavailable (dominates continuous bands) ({type_note}). {poc}"
+        )
+    elif param == "power_draw_kw":
+        refs.extend(
+            [
+                f"POWER_REL_WARN={airport_health.POWER_REL_WARN}",
+                f"POWER_REL_HIGH={airport_health.POWER_REL_HIGH}",
+                f"POWER_REL_CRITICAL={airport_health.POWER_REL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Discrete path offline — restore before interpreting power draw.",
+            "critical": "Investigate critical power draw deviation vs nominal.",
+            "high_risk": "Verify power draw relative deviation vs nominal.",
+            "warning": "Watch power draw relative deviation from nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Power draw {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Relative deviation vs nominal ({nominal_note}); "
+            f"warn≥{airport_health.POWER_REL_WARN:.0%}, "
+            f"high≥{airport_health.POWER_REL_HIGH:.0%}, "
+            f"critical≥{airport_health.POWER_REL_CRITICAL:.0%} ({type_note}). {poc}"
+        )
+    elif param == "fuel_level_pct":
+        refs.extend(
+            [
+                f"FUEL_SHORTFALL_WARN={airport_health.FUEL_SHORTFALL_WARN}",
+                f"FUEL_SHORTFALL_HIGH={airport_health.FUEL_SHORTFALL_HIGH}",
+                f"FUEL_SHORTFALL_CRITICAL={airport_health.FUEL_SHORTFALL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Fuel system offline — restore before interpreting fuel level.",
+            "critical": "Investigate critical fuel level shortfall vs nominal.",
+            "high_risk": "Verify fuel inventory shortfall vs nominal.",
+            "warning": "Watch fuel level shortfall vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Fuel level {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Fuel shortfall vs nominal ({nominal_note}); "
+            f"warn≥{airport_health.FUEL_SHORTFALL_WARN:.0%}, "
+            f"high≥{airport_health.FUEL_SHORTFALL_HIGH:.0%}, "
+            f"critical≥{airport_health.FUEL_SHORTFALL_CRITICAL:.0%} below nominal "
+            f"({type_note}). {poc}"
+        )
+    elif param == "space_temp_c":
+        refs.extend(
+            [
+                f"TEMP_WARN={airport_health.TEMP_WARN}",
+                f"TEMP_HIGH={airport_health.TEMP_HIGH}",
+                f"TEMP_CRITICAL={airport_health.TEMP_CRITICAL}",
+            ]
+        )
+        action = {
+            "critical": "Urgent terminal thermal inspection; verify HVAC response.",
+            "high_risk": "Investigate elevated space temperature.",
+            "warning": "Monitor space temperature trend closely.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Space temperature {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Airport health absolute bands warn≥{airport_health.TEMP_WARN}, "
+            f"high≥{airport_health.TEMP_HIGH}, "
+            f"critical≥{airport_health.TEMP_CRITICAL} °C ({type_note}). {poc}"
+        )
+    elif param == "hvac_load_pct":
+        refs.extend(
+            [
+                f"HVAC_OVER_WARN={airport_health.HVAC_OVER_WARN}",
+                f"HVAC_OVER_HIGH={airport_health.HVAC_OVER_HIGH}",
+                f"HVAC_OVER_CRITICAL={airport_health.HVAC_OVER_CRITICAL}",
+            ]
+        )
+        action = {
+            "critical": "Treat as severe HVAC overload vs nominal; inspect plant capacity.",
+            "high_risk": "Investigate high HVAC load overshoot vs nominal.",
+            "warning": "Watch HVAC load overshoot vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"HVAC load {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Overshoot vs nominal ({nominal_note}); "
+            f"warn≥{airport_health.HVAC_OVER_WARN:.0%}, "
+            f"high≥{airport_health.HVAC_OVER_HIGH:.0%}, "
+            f"critical≥{airport_health.HVAC_OVER_CRITICAL:.0%} above nominal "
+            f"({type_note}). {poc}"
+        )
+    elif param == "drainage_level_pct":
+        refs.extend(
+            [
+                f"DRAIN_OVER_WARN={airport_health.DRAIN_OVER_WARN}",
+                f"DRAIN_OVER_HIGH={airport_health.DRAIN_OVER_HIGH}",
+                f"DRAIN_OVER_CRITICAL={airport_health.DRAIN_OVER_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Pump offline — restore before interpreting drainage level.",
+            "critical": "Investigate critical drainage flood stress vs nominal.",
+            "high_risk": "Verify drainage level overshoot vs nominal.",
+            "warning": "Watch drainage level overshoot vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Drainage level {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Drainage overshoot vs nominal ({nominal_note}); "
+            f"warn≥{airport_health.DRAIN_OVER_WARN:.0%}, "
+            f"high≥{airport_health.DRAIN_OVER_HIGH:.0%}, "
+            f"critical≥{airport_health.DRAIN_OVER_CRITICAL:.0%} above nominal "
+            f"({type_note}). {poc}"
+        )
+    else:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Airport)."
+        )
+
+    return ParameterProjection(
+        available=True,
+        parameter=param,
+        baseline_value=baseline,
+        projected_value=projected,
+        unit=unit,
+        condition=condition,
+        potential_alert=potential_alert,
+        potential_risk=risk,
+        explanation=explanation,
+        recommended_action=action,
+        rule_refs=refs,
+    )
+
+
+def _clamp_rail_parameter(param: str, value: float) -> float:
+    """Clamp projected Rail metrics to documented POC domains (sim-aligned)."""
+    if param in {"signal_ok", "interlocking_ok", "substation_online"}:
+        return 1.0 if float(value) >= rail_health.DISCRETE_OFFLINE else 0.0
+    if param in {"traction_load_pct", "siding_occupancy_pct"}:
+        return max(0.0, min(100.0, value))
+    if param == "power_draw_kw":
+        return max(0.0, value)
+    if param == "voltage_kv":
+        return max(0.0, value)
+    return value
+
+
+def _project_rail(
+    param: str,
+    baseline: float,
+    projected: float,
+    change_note: str,
+    *,
+    asset_type: str,
+    nominal_value: float | None,
+) -> ParameterProjection:
+    """
+    Project Rail condition using ``app.utilities.rail.health``.
+
+    Single-parameter what-if: clamp to POC domain, evaluate alerts for the
+    projected metric (holding type-relevant discretes at 1.0 when not the
+    projected key), then ``condition_from_alerts`` (same precedence as live).
+
+    Not a traction-power-flow / interlocking / CENELEC / timetable solver.
+    POC ASSUMPTION — NOT RAILWAY / CENELEC / EN 50126 CERTIFIED.
+    """
+    if param not in RAIL_PARAMETERS:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Rail)."
+        )
+
+    unit = _unit_for(param)
+    clamped = round(_clamp_rail_parameter(param, float(projected)), 2)
+    if abs(clamped - float(projected)) > 1e-9:
+        change_note = f"{change_note}; clamped to valid domain → {clamped}"
+    projected = clamped
+
+    type_keys = set(RAIL_ASSET_TYPE_METRICS.get(asset_type, []))
+    metrics: dict[str, float] = {param: float(projected)}
+    # Hold healthy discretes when projecting continuous (or other discrete) keys.
+    for discrete in ("signal_ok", "interlocking_ok", "substation_online"):
+        if param != discrete and discrete in type_keys:
+            metrics[discrete] = 1.0
+
+    nominals: dict[str, float] = {}
+    nominal_note = ""
+    if param in RAIL_NOMINAL_PROFILE_KEYS:
+        profile_key = RAIL_NOMINAL_PROFILE_KEYS[param]
+        nominal = float(nominal_value) if nominal_value is not None else None
+        if nominal is None or abs(nominal) < 1e-9:
+            nominal = baseline if abs(baseline) >= 1e-9 else None
+            nominal_note = "profile nominal unavailable — using live baseline as nominal"
+        else:
+            nominal_note = f"profile nominal={round(nominal, 2)}{unit}"
+        if nominal is None:
+            return _unavailable(
+                param,
+                f"Scenario unavailable for this parameter (no {profile_key} or usable baseline).",
+            )
+        nominals[profile_key] = float(nominal)
+
+    alerts = rail_health.evaluate_alerts(
+        metrics,
+        asset_type=asset_type,
+        nominals=nominals,
+    )
+    condition = rail_health.condition_from_alerts(
+        alerts,
+        has_telemetry=True,
+        signal_ok=metrics.get("signal_ok"),
+        interlocking_ok=metrics.get("interlocking_ok"),
+        substation_online=metrics.get("substation_online"),
+    )
+    risk = _LIVE_CONDITION_RISK.get(condition, "medium")
+    potential_alert = condition in {"warning", "high_risk", "critical", "unavailable"}
+
+    refs: list[str] = [f"condition={condition}", f"alerts={','.join(alerts) or 'none'}"]
+    type_note = f"asset_type={asset_type or 'n/a'}"
+    poc = "POC ASSUMPTION — NOT RAILWAY / CENELEC / EN 50126 CERTIFIED."
+
+    if param in {"signal_ok", "interlocking_ok", "substation_online"}:
+        refs.append(f"DISCRETE_OFFLINE={rail_health.DISCRETE_OFFLINE}")
+        label = {
+            "signal_ok": "Signal path",
+            "interlocking_ok": "Interlocking path",
+            "substation_online": "Traction substation",
+        }[param]
+        action = (
+            f"{label} projected offline — restore path before interpreting continuous "
+            "Rail metrics (POC — not CENELEC / EN 50126 guidance)."
+            if condition == "unavailable"
+            else f"Continue normal monitoring of {param}."
+        )
+        explanation = (
+            f"{label} {baseline} → {projected} ({change_note}). "
+            f"Rail health: {param} < {rail_health.DISCRETE_OFFLINE} ⇒ "
+            f"condition unavailable (dominates continuous bands) ({type_note}). {poc}"
+        )
+    elif param == "power_draw_kw":
+        refs.extend(
+            [
+                f"POWER_REL_WARN={rail_health.POWER_REL_WARN}",
+                f"POWER_REL_HIGH={rail_health.POWER_REL_HIGH}",
+                f"POWER_REL_CRITICAL={rail_health.POWER_REL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Discrete path offline — restore before interpreting power draw.",
+            "critical": "Investigate critical power draw deviation vs nominal.",
+            "high_risk": "Verify power draw relative deviation vs nominal.",
+            "warning": "Watch power draw relative deviation from nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Power draw {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Relative deviation vs nominal ({nominal_note}); "
+            f"warn≥{rail_health.POWER_REL_WARN:.0%}, "
+            f"high≥{rail_health.POWER_REL_HIGH:.0%}, "
+            f"critical≥{rail_health.POWER_REL_CRITICAL:.0%} ({type_note}). {poc}"
+        )
+    elif param == "traction_load_pct":
+        refs.extend(
+            [
+                f"TRACTION_OVER_WARN={rail_health.TRACTION_OVER_WARN}",
+                f"TRACTION_OVER_HIGH={rail_health.TRACTION_OVER_HIGH}",
+                f"TRACTION_OVER_CRITICAL={rail_health.TRACTION_OVER_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Substation offline — restore before interpreting traction load.",
+            "critical": "Treat as severe traction overload vs nominal; inspect demand.",
+            "high_risk": "Investigate high traction load overshoot vs nominal.",
+            "warning": "Watch traction load overshoot vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Traction load {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Overshoot vs nominal ({nominal_note}); "
+            f"warn≥{rail_health.TRACTION_OVER_WARN:.0%}, "
+            f"high≥{rail_health.TRACTION_OVER_HIGH:.0%}, "
+            f"critical≥{rail_health.TRACTION_OVER_CRITICAL:.0%} above nominal "
+            f"({type_note}). {poc}"
+        )
+    elif param == "voltage_kv":
+        refs.extend(
+            [
+                f"VOLTAGE_REL_WARN={rail_health.VOLTAGE_REL_WARN}",
+                f"VOLTAGE_REL_HIGH={rail_health.VOLTAGE_REL_HIGH}",
+                f"VOLTAGE_REL_CRITICAL={rail_health.VOLTAGE_REL_CRITICAL}",
+            ]
+        )
+        action = {
+            "unavailable": "Substation offline — restore before interpreting voltage.",
+            "critical": "Investigate critical voltage collapse/swell vs nominal.",
+            "high_risk": "Verify voltage relative deviation vs nominal.",
+            "warning": "Watch voltage relative deviation from nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Voltage {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Relative deviation vs nominal ({nominal_note}); "
+            f"warn≥{rail_health.VOLTAGE_REL_WARN:.0%}, "
+            f"high≥{rail_health.VOLTAGE_REL_HIGH:.0%}, "
+            f"critical≥{rail_health.VOLTAGE_REL_CRITICAL:.0%} ({type_note}). {poc}"
+        )
+    elif param == "siding_occupancy_pct":
+        refs.extend(
+            [
+                f"OCC_OVER_WARN={rail_health.OCC_OVER_WARN}",
+                f"OCC_OVER_HIGH={rail_health.OCC_OVER_HIGH}",
+                f"OCC_OVER_CRITICAL={rail_health.OCC_OVER_CRITICAL}",
+            ]
+        )
+        action = {
+            "critical": "Investigate critical siding occupancy flood vs nominal.",
+            "high_risk": "Verify siding occupancy overshoot vs nominal.",
+            "warning": "Watch siding occupancy overshoot vs nominal.",
+            "healthy": "Continue normal monitoring.",
+        }.get(condition, "Continue normal monitoring.")
+        explanation = (
+            f"Siding occupancy {baseline}{unit} → {projected}{unit} ({change_note}). "
+            f"Occupancy overshoot vs nominal ({nominal_note}); "
+            f"warn≥{rail_health.OCC_OVER_WARN:.0%}, "
+            f"high≥{rail_health.OCC_OVER_HIGH:.0%}, "
+            f"critical≥{rail_health.OCC_OVER_CRITICAL:.0%} above nominal "
+            f"({type_note}). {poc}"
+        )
+    else:
+        return _unavailable(
+            param, "Scenario unavailable for this parameter (not supported for Rail)."
+        )
+
+    return ParameterProjection(
+        available=True,
+        parameter=param,
+        baseline_value=baseline,
+        projected_value=projected,
+        unit=unit,
+        condition=condition,
+        potential_alert=potential_alert,
+        potential_risk=risk,
+        explanation=explanation,
+        recommended_action=action,
+        rule_refs=refs,
+    )
+
+
 def _unavailable(param: str, reason: str) -> ParameterProjection:
     return ParameterProjection(
         available=False,
@@ -800,4 +1983,30 @@ def _unit_for(param: str) -> str:
         "link_up": "0/1",
         "cabinet_temp_c": "°C",
         "power_draw_w": "W",
+        "congestion_index": "0-1",
+        "avg_speed_kmh": "km/h",
+        "surface_condition_index": "0-100",
+        "lane_availability": "0-1",
+        "traffic_volume_vph": "vehicles/hour",
+        "space_temp_c": "°C",
+        "hvac_load_pct": "%",
+        "power_draw_kw": "kW",
+        "fire_panel_ok": "0/1",
+        "service_up": "0/1",
+        "active_power_kw": "kW",
+        "energy_today_kwh": "kWh",
+        "solar_irradiance_wm2": "W/m²",
+        "wind_speed_ms": "m/s",
+        "inverter_efficiency_pct": "%",
+        "inverter_online": "0/1",
+        "lighting_ok": "0/1",
+        "fuel_level_pct": "%",
+        "fuel_system_ok": "0/1",
+        "drainage_level_pct": "%",
+        "pump_online": "0/1",
+        "signal_ok": "0/1",
+        "interlocking_ok": "0/1",
+        "traction_load_pct": "%",
+        "substation_online": "0/1",
+        "siding_occupancy_pct": "%",
     }.get(param, "")

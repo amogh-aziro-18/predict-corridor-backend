@@ -20,7 +20,7 @@ def list_technicians(
         default=None,
         description=(
             "Filter by utility domain qualification "
-            "(water | power | gas | communications)."
+            "(water | power | gas | communications | road)."
         ),
     ),
     db: Session = Depends(db_dep),

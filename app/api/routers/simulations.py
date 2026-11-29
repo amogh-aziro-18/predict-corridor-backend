@@ -69,10 +69,17 @@ def run_parameter_what_if(
     db: Session = Depends(db_dep),
 ) -> ParameterWhatIfOut:
     """
-    Deterministic parameter what-if using documented Water/Power threshold bands.
+    Deterministic parameter what-if using documented Water/Power/Gas/
+    Communications/Road/Buildings/Renewables/Airport/Rail threshold bands.
 
     Prefer this for Digital Twin PoC. Returns unavailable honestly when the
-    parameter has no live baseline or is unsupported.
+    parameter has no live baseline or is unsupported. Road projections are
+    parameter threshold bands — not traffic microsimulation. Renewables
+    projections are POC plant-threshold bands — not a plant / grid-code solver.
+    Airport projections are POC airside-adjacent threshold bands — not an
+    airside / ICAO / fuel-physics solver. Rail projections are POC rail
+    threshold bands — not a traction-power-flow / interlocking / CENELEC /
+    timetable solver.
     """
     result = OperationalSimulationService(db).run_parameter_what_if(
         asset_id=body.asset_id,

@@ -43,12 +43,19 @@ def bootstrap_plugins(enabled_kinds: list[str]) -> UtilityRegistry:
     """
     Register plugins listed in configuration.
 
-    Water, Power, Gas, and Communications are implemented.
-    Other kinds are ignored with a warning.
+    Water, Power, Gas, Communications, Road, Buildings, Renewables, Airport, and Rail
+    are implemented. Unknown kinds still warn/skip. Enable kinds via
+    ``ENABLED_UTILITIES`` / ``enabled_utility_kinds`` (config-gated; Rail is not
+    force-enabled in defaults).
     """
+    from app.utilities.airport.plugin import AirportPlugin
+    from app.utilities.buildings.plugin import BuildingsPlugin
     from app.utilities.communications.plugin import CommunicationsPlugin
     from app.utilities.gas.plugin import GasPlugin
     from app.utilities.power.plugin import PowerPlugin
+    from app.utilities.rail.plugin import RailPlugin
+    from app.utilities.renewables.plugin import RenewablesPlugin
+    from app.utilities.road.plugin import RoadPlugin
     from app.utilities.water.plugin import WaterPlugin
 
     available: dict[str, type[UtilityPlugin]] = {
@@ -56,6 +63,11 @@ def bootstrap_plugins(enabled_kinds: list[str]) -> UtilityRegistry:
         "power": PowerPlugin,
         "gas": GasPlugin,
         "communications": CommunicationsPlugin,
+        "road": RoadPlugin,
+        "buildings": BuildingsPlugin,
+        "renewables": RenewablesPlugin,
+        "airport": AirportPlugin,
+        "rail": RailPlugin,
     }
 
     for kind in enabled_kinds:

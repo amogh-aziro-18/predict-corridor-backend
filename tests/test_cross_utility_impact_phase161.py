@@ -33,9 +33,13 @@ def test_direct_impact_fdr_c_to_pmp_c() -> None:
     assert body["trigger_condition"] == "unavailable"
     assert body["mutates_operational_state"] is False
     ids = {a["asset_id"] for a in body["direct_impacts"]}
-    assert ids == {"PMP-C-01"}
+    assert ids == {"PMP-C-01", "RD-C-01", "HVAC-C-01", "INV-C-01", "TRM-C-01"}
     assert body["propagated_impacts"] == []
     assert "water" in body["affected_utilities"]
+    assert "road" in body["affected_utilities"]
+    assert "buildings" in body["affected_utilities"]
+    assert "renewables" in body["affected_utilities"]
+    assert "airport" in body["affected_utilities"]
     assert "zone-c" in body["affected_zones"]
     assert all(a["posture"] == "potentially_affected" for a in body["affected_assets"])
 
@@ -48,11 +52,27 @@ def test_cross_utility_impact_fdr_a() -> None:
         json={"asset_id": "FDR-A-01", "condition": "unavailable"},
     ).json()
     ids = {a["asset_id"] for a in body["affected_assets"]}
-    assert ids == {"PMP-A-01", "CMP-A-01", "POP-A-01"}
-    assert set(body["affected_utilities"]) == {"gas", "water", "communications"}
+    assert ids == {
+        "PMP-A-01",
+        "CMP-A-01",
+        "POP-A-01",
+        "RD-A-01",
+        "HVAC-A-01",
+        "INV-A-01",
+        "TRM-A-01",
+    }
+    assert set(body["affected_utilities"]) == {
+        "gas",
+        "water",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+    }
     assert body["affected_zones"] == ["zone-a"]
-    assert body["affected_asset_count"] == 3
-    assert body["affected_utility_count"] == 3
+    assert body["affected_asset_count"] == 7
+    assert body["affected_utility_count"] == 7
     assert body["affected_zone_count"] == 1
     assert body.get("mutates_operational_state") is False
 
@@ -80,7 +100,10 @@ def test_directionality_pump_does_not_affect_feeder() -> None:
     ).json()
     ids = {a["asset_id"] for a in body["affected_assets"]}
     assert "FDR-A-01" not in ids
-    assert body["affected_asset_count"] == 0
+    # U3.10 — Water → Airport terminal (PMP-A-01 → TRM-A-01); still no upstream Power.
+    assert "TRM-A-01" in ids
+    assert "airport" in body["affected_utilities"]
+    assert body["affected_asset_count"] == 1
 
 
 def test_transitive_traversal_test_only_chain() -> None:
@@ -192,7 +215,15 @@ def test_impact_does_not_mutate_operational_state() -> None:
         tel_before = db.query(Telemetry).count()
         alert_before = db.query(Alert).count()
         wo_before = db.query(WorkOrder).count()
-        watched = ["FDR-A-01", "PMP-A-01", "CMP-A-01", "POP-A-01"]
+        watched = [
+            "FDR-A-01",
+            "PMP-A-01",
+            "CMP-A-01",
+            "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+        ]
         health_before = {
             a.id: a.health
             for a in db.query(Asset).filter(Asset.id.in_(watched))
@@ -225,8 +256,24 @@ def test_optional_dependency_impact_only_when_critical_with_dependents() -> None
         )
         assert hit is not None
         assert hit["assessed"] is True
-        assert set(hit["direct_impact_asset_ids"]) == {"PMP-A-01", "CMP-A-01", "POP-A-01"}
-        assert set(hit["affected_utilities"]) == {"gas", "water", "communications"}
+        assert set(hit["direct_impact_asset_ids"]) == {
+            "PMP-A-01",
+            "CMP-A-01",
+            "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+            "TRM-A-01",
+        }
+        assert set(hit["affected_utilities"]) == {
+            "gas",
+            "water",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
+        }
         assert hit.get("mutates_operational_state") is False
 
         assert (

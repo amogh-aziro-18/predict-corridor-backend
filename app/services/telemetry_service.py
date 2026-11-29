@@ -19,9 +19,14 @@ from app.api.schemas.telemetry import (
 from app.core.errors import NotFoundError, ValidationAppError
 from app.domain.models import Sensor, Telemetry
 from app.domain.repositories import AssetRepository, SensorRepository, TelemetryRepository
+from app.services.airport_service import AirportService
+from app.services.buildings_service import BuildingsService
 from app.services.communications_service import CommunicationsService
 from app.services.gas_service import GasService
 from app.services.power_service import PowerService
+from app.services.rail_service import RailService
+from app.services.renewables_service import RenewablesService
+from app.services.road_service import RoadService
 from app.services.water_service import WaterService
 
 
@@ -43,6 +48,11 @@ class TelemetryService:
         self._power = PowerService(db)
         self._gas = GasService(db)
         self._communications = CommunicationsService(db)
+        self._road = RoadService(db)
+        self._buildings = BuildingsService(db)
+        self._renewables = RenewablesService(db)
+        self._airport = AirportService(db)
+        self._rail = RailService(db)
 
     def persist_envelope(
         self,
@@ -55,6 +65,11 @@ class TelemetryService:
         evaluate_power: bool = True,
         evaluate_gas: bool = True,
         evaluate_communications: bool = True,
+        evaluate_road: bool = True,
+        evaluate_buildings: bool = True,
+        evaluate_renewables: bool = True,
+        evaluate_airport: bool = True,
+        evaluate_rail: bool = True,
     ) -> TelemetryOut:
         asset = self._assets.get(asset_id)
         if asset is None:
@@ -114,6 +129,41 @@ class TelemetryService:
                 key,
                 float(envelope.value),
                 evaluate=evaluate_communications,
+            )
+        elif asset.utility_kind == "road":
+            self._road.sync_profile_metric(
+                asset_id,
+                key,
+                float(envelope.value),
+                evaluate=evaluate_road,
+            )
+        elif asset.utility_kind == "buildings":
+            self._buildings.sync_profile_metric(
+                asset_id,
+                key,
+                float(envelope.value),
+                evaluate=evaluate_buildings,
+            )
+        elif asset.utility_kind == "renewables":
+            self._renewables.sync_profile_metric(
+                asset_id,
+                key,
+                float(envelope.value),
+                evaluate=evaluate_renewables,
+            )
+        elif asset.utility_kind == "airport":
+            self._airport.sync_profile_metric(
+                asset_id,
+                key,
+                float(envelope.value),
+                evaluate=evaluate_airport,
+            )
+        elif asset.utility_kind == "rail":
+            self._rail.sync_profile_metric(
+                asset_id,
+                key,
+                float(envelope.value),
+                evaluate=evaluate_rail,
             )
 
         if commit:

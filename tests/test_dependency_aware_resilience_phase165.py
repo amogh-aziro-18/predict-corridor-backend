@@ -121,9 +121,21 @@ def test_fdr_a_critical_water_and_gas_one_driver() -> None:
             "gas",
             "water",
             "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
         }, dep.evidence
         ids = set(dep.evidence.get("affected_asset_ids", []))
-        assert ids == {"PMP-A-01", "CMP-A-01", "POP-A-01"}, dep.evidence
+        assert ids == {
+            "PMP-A-01",
+            "CMP-A-01",
+            "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+            "TRM-A-01",
+        }, dep.evidence
     finally:
         _reset_feeder_live_state(db)
         db.close()

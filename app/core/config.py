@@ -56,7 +56,8 @@ class Settings(BaseSettings):
         default=1800,
         alias="WEATHER_FORECAST_CACHE_TTL_SECONDS",
     )
-    weather_http_timeout_seconds: float = Field(default=15.0, alias="WEATHER_HTTP_TIMEOUT_SECONDS")
+    # Keep short so resilience/compliance/reports degrade fast under master-sim load.
+    weather_http_timeout_seconds: float = Field(default=3.0, alias="WEATHER_HTTP_TIMEOUT_SECONDS")
 
     # Operational corridor location (Phase 14.12 — Delhi, India).
     # Weather + environment providers query these coordinates (not Bangalore).
@@ -89,7 +90,7 @@ class Settings(BaseSettings):
         alias="ENVIRONMENT_CACHE_TTL_SECONDS",
     )
     environment_http_timeout_seconds: float = Field(
-        default=15.0,
+        default=3.0,
         alias="ENVIRONMENT_HTTP_TIMEOUT_SECONDS",
     )
 

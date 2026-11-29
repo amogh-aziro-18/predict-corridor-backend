@@ -352,7 +352,7 @@ def test_recommendations_api_includes_weather_source(
         lambda settings=None: HighRainProvider(),
     )
 
-    response = client.get("/api/recommendations")
+    response = client.get("/api/recommendations", params={"mode": "full"})
     assert response.status_code == 200
     body = response.json()
     weather_recs = [

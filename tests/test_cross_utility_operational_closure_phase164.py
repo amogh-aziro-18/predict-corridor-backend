@@ -138,8 +138,11 @@ def test_fdr_c_cross_utility_wo_on_source_power() -> None:
         assert snap["context"]["source_asset"]["asset_id"] == "FDR-C-01"
         assert snap["context"]["source_asset"]["condition"] == "critical"
         affected_ids = {a["asset_id"] for a in snap["context"]["impact"]["affected_assets"]}
-        assert affected_ids == {"PMP-C-01"}
+        assert affected_ids == {"PMP-C-01", "RD-C-01", "HVAC-C-01", "INV-C-01", "TRM-C-01"}
         assert "water" in snap["context"]["impact"]["affected_utilities"]
+        assert "buildings" in snap["context"]["impact"]["affected_utilities"]
+        assert "renewables" in snap["context"]["impact"]["affected_utilities"]
+        assert "airport" in snap["context"]["impact"]["affected_utilities"]
         assert "zone-c" in snap["context"]["impact"]["affected_zones"]
         assert snap["context"]["impact"]["hypothetical"] is True
         assert snap["context"]["impact"]["dependency_paths"]
@@ -258,11 +261,23 @@ def test_fdr_a_multi_utility_one_power_source_wo() -> None:
         assert len(xu) == 1
         rec = xu[0]
         affected = {a["asset_id"] for a in rec.context["impact"]["affected_assets"]}
-        assert affected == {"PMP-A-01", "CMP-A-01", "POP-A-01"}
+        assert affected == {
+            "PMP-A-01",
+            "CMP-A-01",
+            "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+            "TRM-A-01",
+        }
         assert set(rec.context["impact"]["affected_utilities"]) == {
             "gas",
             "water",
             "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
         }
 
         created = client.post("/api/work-orders", json=_wo_payload_from_rec(rec))
@@ -277,7 +292,16 @@ def test_fdr_a_multi_utility_one_power_source_wo() -> None:
         assert len(related) == 1
         assert related[0]["asset_id"] == "FDR-A-01"
         assert not any(
-            w["asset_id"] in {"PMP-A-01", "CMP-A-01", "POP-A-01"}
+            w["asset_id"]
+            in {
+                "PMP-A-01",
+                "CMP-A-01",
+                "POP-A-01",
+                "RD-A-01",
+                "HVAC-A-01",
+                "INV-A-01",
+                "TRM-A-01",
+            }
             and w.get("recommendation_id") == rec.id
             for w in open_wos
         )
@@ -286,6 +310,10 @@ def test_fdr_a_multi_utility_one_power_source_wo() -> None:
             "PMP-A-01",
             "CMP-A-01",
             "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+            "TRM-A-01",
         }
     finally:
         if wo_id:

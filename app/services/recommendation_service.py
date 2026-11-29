@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,28 @@ from app.scenarios.resolution import resolve_effective_scenario
 from app.services.operational_intelligence_service import OperationalIntelligenceService
 from app.services.predictive_maintenance_service import PredictiveMaintenanceService
 
+RecommendationMode = Literal["fast", "full"]
+
+
+def flags_for_recommendation_mode(mode: RecommendationMode) -> dict[str, bool]:
+    """
+    fast — rule OI (telemetry/scenario) + cross_utility for UI polls.
+    Skips ML predict_all, Open-Meteo weather/env, and resilience (use mode=full).
+    """
+    if mode == "fast":
+        return {
+            "include_ml": False,
+            "include_weather_env": False,
+            "include_resilience": False,
+            "include_cross_utility": True,
+        }
+    return {
+        "include_ml": True,
+        "include_weather_env": True,
+        "include_resilience": True,
+        "include_cross_utility": True,
+    }
+
 
 class RecommendationService:
     def __init__(self, db: Session) -> None:
@@ -20,15 +43,48 @@ class RecommendationService:
         self._scenario_repo = ScenarioRepository(db)
         self._intel = OperationalIntelligenceService(db)
 
-    def list_recommendations(self) -> list[RecommendationOut]:
-        return self._to_out(self._drafts())
+    def list_recommendations(
+        self,
+        *,
+        include_ml: bool = True,
+        include_weather_env: bool = True,
+        include_resilience: bool = True,
+        include_cross_utility: bool = True,
+    ) -> list[RecommendationOut]:
+        return self._to_out(
+            self._drafts(
+                include_ml=include_ml,
+                include_weather_env=include_weather_env,
+                include_resilience=include_resilience,
+                include_cross_utility=include_cross_utility,
+            )
+        )
 
-    def list_high_priority(self) -> list[RecommendationOut]:
-        drafts = self._drafts()
+    def list_high_priority(
+        self,
+        *,
+        include_ml: bool = True,
+        include_weather_env: bool = True,
+        include_resilience: bool = True,
+        include_cross_utility: bool = True,
+    ) -> list[RecommendationOut]:
+        drafts = self._drafts(
+            include_ml=include_ml,
+            include_weather_env=include_weather_env,
+            include_resilience=include_resilience,
+            include_cross_utility=include_cross_utility,
+        )
         filtered = [d for d in drafts if d.priority in OperationalIntelligenceService.HIGH_PRIORITIES]
         return self._to_out(filtered)
 
-    def _drafts(self):
+    def _drafts(
+        self,
+        *,
+        include_ml: bool = True,
+        include_weather_env: bool = True,
+        include_resilience: bool = True,
+        include_cross_utility: bool = True,
+    ):
         state = self._scenario_repo.get_or_create()
         zone_scenarios = getattr(state, "zone_scenarios", None) or {}
         drafts = self._intel.generate(
@@ -38,6 +94,37 @@ class RecommendationService:
         )
         # Predictions are optional until the explicit Sprint 6C train operation
         # creates an artifact. Existing recommendation APIs remain available.
+        # Reports / digest fast path skips 7× predict_all under master-sim load.
+        if include_ml:
+            drafts.extend(self._ml_prediction_drafts())
+        if include_weather_env:
+            try:
+                drafts.extend(self._intel.weather_impact_rules())
+            except WeatherUnavailableError:
+                pass
+            try:
+                drafts.extend(self._intel.environment_impact_rules())
+            except EnvironmentUnavailableError:
+                pass
+        if include_resilience:
+            # Resilience composes weather/env internally; per-driver failures are handled
+            # inside ResilienceAssessmentService (no whole-pipeline abort).
+            drafts.extend(self._intel.resilience_rules())
+        if include_cross_utility:
+            # Phase 16.2 — consume CrossUtilityImpactService (no second traversal path).
+            drafts.extend(self._intel.cross_utility_dependency_rules())
+        priority_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+        return sorted(
+            drafts,
+            key=lambda draft: (
+                -priority_rank.get(draft.priority, 0),
+                -draft.confidence,
+                draft.title,
+            ),
+        )
+
+    def _ml_prediction_drafts(self):
+        drafts = []
         try:
             predictions = PredictiveMaintenanceService(self._db).predict_all()
         except ValidationAppError:
@@ -62,27 +149,54 @@ class RecommendationService:
             gas_predictions = []
         drafts.extend(self._intel.gas_maintenance_prediction_rules(gas_predictions))
         try:
-            drafts.extend(self._intel.weather_impact_rules())
-        except WeatherUnavailableError:
-            pass
-        try:
-            drafts.extend(self._intel.environment_impact_rules())
-        except EnvironmentUnavailableError:
-            pass
-        # Resilience composes weather/env internally; per-driver failures are handled
-        # inside ResilienceAssessmentService (no whole-pipeline abort).
-        drafts.extend(self._intel.resilience_rules())
-        # Phase 16.2 — consume CrossUtilityImpactService (no second traversal path).
-        drafts.extend(self._intel.cross_utility_dependency_rules())
-        priority_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-        return sorted(
-            drafts,
-            key=lambda draft: (
-                -priority_rank.get(draft.priority, 0),
-                -draft.confidence,
-                draft.title,
-            ),
+            from app.services.buildings_predictive_maintenance_service import (
+                BuildingsPredictiveMaintenanceService,
+            )
+
+            buildings_predictions = BuildingsPredictiveMaintenanceService(
+                self._db
+            ).predict_all()
+        except ValidationAppError:
+            buildings_predictions = []
+        drafts.extend(
+            self._intel.buildings_maintenance_prediction_rules(buildings_predictions)
         )
+        try:
+            from app.services.renewables_predictive_maintenance_service import (
+                RenewablesPredictiveMaintenanceService,
+            )
+
+            renewables_predictions = RenewablesPredictiveMaintenanceService(
+                self._db
+            ).predict_all()
+        except ValidationAppError:
+            renewables_predictions = []
+        drafts.extend(
+            self._intel.renewables_maintenance_prediction_rules(renewables_predictions)
+        )
+        try:
+            from app.services.airport_predictive_maintenance_service import (
+                AirportPredictiveMaintenanceService,
+            )
+
+            airport_predictions = AirportPredictiveMaintenanceService(
+                self._db
+            ).predict_all()
+        except ValidationAppError:
+            airport_predictions = []
+        drafts.extend(
+            self._intel.airport_maintenance_prediction_rules(airport_predictions)
+        )
+        try:
+            from app.services.rail_predictive_maintenance_service import (
+                RailPredictiveMaintenanceService,
+            )
+
+            rail_predictions = RailPredictiveMaintenanceService(self._db).predict_all()
+        except ValidationAppError:
+            rail_predictions = []
+        drafts.extend(self._intel.rail_maintenance_prediction_rules(rail_predictions))
+        return drafts
 
     def _to_out(self, drafts) -> list[RecommendationOut]:
         now = datetime.now(timezone.utc)
@@ -128,11 +242,29 @@ def _infer_recommendation_source(rule_code: str | None) -> str | None:
         return "maintenance"
     if rule_code.startswith("gas_xgboost_"):
         return "maintenance"
+    if rule_code.startswith("buildings_xgboost_"):
+        return "maintenance"
     if rule_code.startswith("power_"):
         return "telemetry"
     if rule_code.startswith("gas_"):
         return "telemetry"
     if rule_code.startswith("communications_"):
+        return "telemetry"
+    if rule_code.startswith("road_"):
+        return "telemetry"
+    if rule_code.startswith("buildings_"):
+        return "telemetry"
+    if rule_code.startswith("renewables_xgboost_"):
+        return "maintenance"
+    if rule_code.startswith("renewables_"):
+        return "telemetry"
+    if rule_code.startswith("airport_xgboost_"):
+        return "maintenance"
+    if rule_code.startswith("airport_"):
+        return "telemetry"
+    if rule_code.startswith("rail_xgboost_"):
+        return "maintenance"
+    if rule_code.startswith("rail_"):
         return "telemetry"
     if rule_code.startswith("resilience_"):
         return "resilience"

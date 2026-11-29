@@ -15,6 +15,13 @@ class DependencyEdgeOut(BaseModel):
     target_zone: str
     dependency_type: str
     enabled: bool
+    assumption_note: str | None = Field(
+        default=None,
+        description=(
+            "Illustrative POC honesty note from the dependency catalog — "
+            "not verified physical electrical topology."
+        ),
+    )
 
 
 class DependencyEndpointRefOut(BaseModel):

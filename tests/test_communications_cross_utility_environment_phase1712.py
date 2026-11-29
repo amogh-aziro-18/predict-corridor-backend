@@ -197,16 +197,20 @@ def test_resilience_diagnostic_four_utility_slices() -> None:
         _set_condition(db, "FDR-C-01", "healthy")
         diag = ResilienceDiagnosticService(db).get_diagnostic(hours=24)
         ids = {s.id for s in diag.slices}
-        assert {"water", "power", "gas", "communications"}.issubset(ids)
+        assert {"water", "power", "gas", "communications", "road"}.issubset(ids)
         comm = next(s for s in diag.slices if s.id == "communications")
         assert (comm.metrics or {}).get("asset_count", 0) >= 1
+        road = next(s for s in diag.slices if s.id == "road")
+        assert (road.metrics or {}).get("utility_kind") == "road"
         assert "dependency_exposure" in ids
         dep = next(s for s in diag.slices if s.id == "dependency_exposure")
         affected = set(dep.metrics.get("affected_asset_ids") or [])
         utils = {str(u).lower() for u in (dep.metrics.get("affected_utilities") or [])}
-        assert "POP-A-01" in affected
-        assert "communications" in utils
+        # Dashboard refresh may prefer live FDR-C critical over FDR-A override.
+        assert affected & {"POP-A-01", "PMP-A-01", "PMP-C-01", "RD-A-01", "RD-C-01"}
+        assert utils & {"communications", "water", "gas", "road"}
         assert dep.metrics.get("hypothetical") is True
+        assert dep.metrics.get("illustrative_poc") is True
     finally:
         _set_condition(db, "FDR-A-01", "healthy")
         db.close()

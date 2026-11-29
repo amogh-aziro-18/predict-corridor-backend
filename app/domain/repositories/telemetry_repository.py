@@ -144,52 +144,61 @@ class TelemetryRepository:
         utility_kind: str | None = None,
     ) -> list[tuple[str, str, Telemetry]]:
         """
-        Latest telemetry per (asset_id, metric_key).
+        Latest telemetry per sensor (one metric_key per sensor).
 
         Returns list of ``(asset_id, asset_name, telemetry)``.
-        Uses PostgreSQL DISTINCT ON.
+
+        Each sensor owns a single ``metric_key``. Drive from assets/sensors and
+        take ``ORDER BY recorded_at DESC LIMIT 1`` constrained by
+        ``(sensor_id, metric_key)`` so ``ix_telemetry_sensor_metric_recorded_at``
+        is a single index seek per sensor — not a DISTINCT ON history walk.
+
+        Results are memoized on the SQLAlchemy Session for the request so
+        corridor dash + OI recommendation scans share one fetch per utility.
         """
-        if utility_kind:
-            sql = text(
-                """
-                SELECT DISTINCT ON (s.asset_id, t.metric_key)
-                       s.asset_id,
-                       a.name AS asset_name,
-                       t.id,
-                       t.sensor_id,
-                       t.metric_key,
-                       t.value,
-                       t.unit,
-                       t.quality,
-                       t.recorded_at
-                FROM telemetry t
-                JOIN sensors s ON s.id = t.sensor_id
-                JOIN assets a ON a.id = s.asset_id
-                WHERE a.utility_kind = :utility_kind
-                ORDER BY s.asset_id, t.metric_key, t.recorded_at DESC
-                """
-            )
-            rows = self._db.execute(sql, {"utility_kind": utility_kind}).mappings().all()
-        else:
-            sql = text(
-                """
-                SELECT DISTINCT ON (s.asset_id, t.metric_key)
-                       s.asset_id,
-                       a.name AS asset_name,
-                       t.id,
-                       t.sensor_id,
-                       t.metric_key,
-                       t.value,
-                       t.unit,
-                       t.quality,
-                       t.recorded_at
-                FROM telemetry t
-                JOIN sensors s ON s.id = t.sensor_id
-                JOIN assets a ON a.id = s.asset_id
-                ORDER BY s.asset_id, t.metric_key, t.recorded_at DESC
-                """
-            )
-            rows = self._db.execute(sql).mappings().all()
+        cache_key = utility_kind or ""
+        cache: dict = self._db.info.setdefault("_telemetry_latest_rows_cache", {})
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        where_utility = "WHERE a.utility_kind = :utility_kind" if utility_kind else ""
+        # Bind sensor.metric_key in the LATERAL so the planner uses the composite
+        # (sensor_id, metric_key, recorded_at DESC) index — bare ORDER BY
+        # recorded_at alone can fall back to a global recorded_at scan.
+        sql = text(
+            f"""
+            SELECT s.asset_id,
+                   a.name AS asset_name,
+                   t.id,
+                   t.sensor_id,
+                   t.metric_key,
+                   t.value,
+                   t.unit,
+                   t.quality,
+                   t.recorded_at
+            FROM assets a
+            JOIN sensors s ON s.asset_id = a.id
+            CROSS JOIN LATERAL (
+                SELECT tel.id,
+                       tel.sensor_id,
+                       tel.metric_key,
+                       tel.value,
+                       tel.unit,
+                       tel.quality,
+                       tel.recorded_at
+                FROM telemetry tel
+                WHERE tel.sensor_id = s.id
+                  AND tel.metric_key = s.metric_key
+                ORDER BY tel.recorded_at DESC
+                LIMIT 1
+            ) t
+            {where_utility}
+            ORDER BY s.asset_id, t.metric_key
+            """
+        )
+        params = {"utility_kind": utility_kind} if utility_kind else {}
+        rows = self._db.execute(sql, params).mappings().all()
 
         result: list[tuple[str, str, Telemetry]] = []
         for row in rows:
@@ -203,4 +212,5 @@ class TelemetryRepository:
                 recorded_at=row["recorded_at"],
             )
             result.append((row["asset_id"], row["asset_name"], tel))
+        cache[cache_key] = result
         return result

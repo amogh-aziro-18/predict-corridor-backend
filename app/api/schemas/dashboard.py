@@ -248,3 +248,265 @@ class CommunicationsDashboardOut(BaseModel):
     simulator_status: str = "unknown"
     backend_status: str = "online"
     api_status: str = "healthy"
+
+
+class ZoneRoadSummaryOut(BaseModel):
+    """Zone roll-up from Road rule-based condition assessment (not ML)."""
+
+    zone_id: str
+    zone_name: str
+    asset_count: int
+    overall_condition: str
+    average_health: float
+    affected_assets: list[str] = Field(default_factory=list)
+    major_drivers: list[str] = Field(default_factory=list)
+    active_alert_count: int = 0
+    average_avg_speed_kmh: float | None = None
+    average_traffic_volume_vph: float | None = None
+    average_congestion_index: float | None = None
+    average_surface_condition_index: float | None = None
+    average_lane_availability: float | None = None
+    evaluated_at: datetime | None = None
+    assessment_kind: str = "rule_based_condition_assessment"
+
+
+class RoadDashboardOut(BaseModel):
+    """
+    Road operations dashboard — rule-based condition from live Road telemetry.
+
+    Not ML predictions. Metric averages are null when no telemetry exists for that key.
+    """
+
+    overall_health: float
+    overall_condition: str
+    critical_assets: int
+    active_alerts: int
+    zone_summary: list[ZoneRoadSummaryOut] = Field(default_factory=list)
+    asset_count: int = 0
+    utility: str = "road"
+    assessment_kind: str = "rule_based_condition_assessment"
+    average_avg_speed_kmh: float | None = None
+    average_traffic_volume_vph: float | None = None
+    average_congestion_index: float | None = None
+    average_surface_condition_index: float | None = None
+    average_lane_availability: float | None = None
+    last_telemetry_at: datetime | None = None
+    live_telemetry_points: int = 0
+    data_freshness_seconds: float | None = None
+    simulator_status: str = "unknown"
+    backend_status: str = "online"
+    api_status: str = "healthy"
+
+
+class ZoneBuildingsSummaryOut(BaseModel):
+    """Zone roll-up from Buildings rule-based condition assessment (not ML)."""
+
+    zone_id: str
+    zone_name: str
+    asset_count: int
+    overall_condition: str
+    average_health: float
+    affected_assets: list[str] = Field(default_factory=list)
+    major_drivers: list[str] = Field(default_factory=list)
+    active_alert_count: int = 0
+    average_space_temp_c: float | None = None
+    average_hvac_load_pct: float | None = None
+    average_power_draw_kw: float | None = None
+    evaluated_at: datetime | None = None
+    assessment_kind: str = "rule_based_condition_assessment"
+
+
+class BuildingsDashboardOut(BaseModel):
+    """
+    Buildings operations dashboard — rule-based condition from live Buildings telemetry.
+
+    Not ML predictions. Metric averages are null when no telemetry exists for that key.
+    """
+
+    overall_health: float
+    overall_condition: str
+    critical_assets: int
+    active_alerts: int
+    zone_summary: list[ZoneBuildingsSummaryOut] = Field(default_factory=list)
+    asset_count: int = 0
+    utility: str = "buildings"
+    assessment_kind: str = "rule_based_condition_assessment"
+    average_space_temp_c: float | None = None
+    average_hvac_load_pct: float | None = None
+    average_power_draw_kw: float | None = None
+    last_telemetry_at: datetime | None = None
+    live_telemetry_points: int = 0
+    data_freshness_seconds: float | None = None
+    simulator_status: str = "unknown"
+    backend_status: str = "online"
+    api_status: str = "healthy"
+
+
+class ZoneRenewablesSummaryOut(BaseModel):
+    """Zone roll-up from Renewables rule-based condition assessment (not ML)."""
+
+    zone_id: str
+    zone_name: str
+    asset_count: int
+    overall_condition: str
+    average_health: float
+    affected_assets: list[str] = Field(default_factory=list)
+    major_drivers: list[str] = Field(default_factory=list)
+    active_alert_count: int = 0
+    average_active_power_kw: float | None = None
+    average_solar_irradiance_wm2: float | None = None
+    average_wind_speed_ms: float | None = None
+    average_inverter_efficiency_pct: float | None = None
+    inverters_online_count: int | None = None
+    inverters_total: int | None = None
+    evaluated_at: datetime | None = None
+    assessment_kind: str = "rule_based_condition_assessment"
+
+
+class RenewablesDashboardOut(BaseModel):
+    """
+    Renewables operations dashboard — rule-based condition from live Renewables telemetry.
+
+    Not ML predictions. Metric averages are null when no telemetry exists for that key.
+    Do not invent irradiance on wind-only rows (averages only from present keys).
+    """
+
+    overall_health: float
+    overall_condition: str
+    critical_assets: int
+    active_alerts: int
+    zone_summary: list[ZoneRenewablesSummaryOut] = Field(default_factory=list)
+    asset_count: int = 0
+    utility: str = "renewables"
+    assessment_kind: str = "rule_based_condition_assessment"
+    average_active_power_kw: float | None = None
+    average_solar_irradiance_wm2: float | None = None
+    average_wind_speed_ms: float | None = None
+    average_inverter_efficiency_pct: float | None = None
+    inverters_online_count: int | None = None
+    inverters_total: int | None = None
+    last_telemetry_at: datetime | None = None
+    live_telemetry_points: int = 0
+    data_freshness_seconds: float | None = None
+    simulator_status: str = "unknown"
+    backend_status: str = "online"
+    api_status: str = "healthy"
+
+
+class ZoneAirportSummaryOut(BaseModel):
+    """Zone roll-up from Airport rule-based condition assessment (not ML)."""
+
+    zone_id: str
+    zone_name: str
+    asset_count: int
+    overall_condition: str
+    average_health: float
+    affected_assets: list[str] = Field(default_factory=list)
+    major_drivers: list[str] = Field(default_factory=list)
+    active_alert_count: int = 0
+    average_power_draw_kw: float | None = None
+    average_hvac_load_pct: float | None = None
+    average_fuel_level_pct: float | None = None
+    average_drainage_level_pct: float | None = None
+    lighting_online_count: int | None = None
+    lighting_total: int | None = None
+    fuel_system_online_count: int | None = None
+    fuel_system_total: int | None = None
+    pump_online_count: int | None = None
+    pump_total: int | None = None
+    evaluated_at: datetime | None = None
+    assessment_kind: str = "rule_based_condition_assessment"
+
+
+class AirportDashboardOut(BaseModel):
+    """
+    Airport operations dashboard — rule-based condition from live Airport telemetry.
+
+    Not ML predictions. Metric averages are null when no telemetry exists for that key.
+    Do not invent KPIs or weather-derived dashboard health.
+    """
+
+    overall_health: float
+    overall_condition: str
+    critical_assets: int
+    active_alerts: int
+    zone_summary: list[ZoneAirportSummaryOut] = Field(default_factory=list)
+    asset_count: int = 0
+    utility: str = "airport"
+    assessment_kind: str = "rule_based_condition_assessment"
+    average_power_draw_kw: float | None = None
+    average_hvac_load_pct: float | None = None
+    average_fuel_level_pct: float | None = None
+    average_drainage_level_pct: float | None = None
+    lighting_online_count: int | None = None
+    lighting_total: int | None = None
+    fuel_system_online_count: int | None = None
+    fuel_system_total: int | None = None
+    pump_online_count: int | None = None
+    pump_total: int | None = None
+    last_telemetry_at: datetime | None = None
+    live_telemetry_points: int = 0
+    data_freshness_seconds: float | None = None
+    simulator_status: str = "unknown"
+    backend_status: str = "online"
+    api_status: str = "healthy"
+
+
+class ZoneRailSummaryOut(BaseModel):
+    """Zone roll-up from Rail rule-based condition assessment (not ML)."""
+
+    zone_id: str
+    zone_name: str
+    asset_count: int
+    overall_condition: str
+    average_health: float
+    affected_assets: list[str] = Field(default_factory=list)
+    major_drivers: list[str] = Field(default_factory=list)
+    active_alert_count: int = 0
+    average_power_draw_kw: float | None = None
+    average_traction_load_pct: float | None = None
+    average_voltage_kv: float | None = None
+    average_siding_occupancy_pct: float | None = None
+    signal_ok_online_count: int | None = None
+    signal_ok_total: int | None = None
+    interlocking_ok_online_count: int | None = None
+    interlocking_ok_total: int | None = None
+    substation_online_count: int | None = None
+    substation_online_total: int | None = None
+    evaluated_at: datetime | None = None
+    assessment_kind: str = "rule_based_condition_assessment"
+
+
+class RailDashboardOut(BaseModel):
+    """
+    Rail operations dashboard — rule-based condition from live Rail telemetry.
+
+    Not ML predictions. Metric averages are null when no telemetry exists for that key.
+    Do not invent KPIs or weather-derived dashboard health.
+    POC ASSUMPTION — NOT RAILWAY / CENELEC / EN 50126 CERTIFIED.
+    """
+
+    overall_health: float
+    overall_condition: str
+    critical_assets: int
+    active_alerts: int
+    zone_summary: list[ZoneRailSummaryOut] = Field(default_factory=list)
+    asset_count: int = 0
+    utility: str = "rail"
+    assessment_kind: str = "rule_based_condition_assessment"
+    average_power_draw_kw: float | None = None
+    average_traction_load_pct: float | None = None
+    average_voltage_kv: float | None = None
+    average_siding_occupancy_pct: float | None = None
+    signal_ok_online_count: int | None = None
+    signal_ok_total: int | None = None
+    interlocking_ok_online_count: int | None = None
+    interlocking_ok_total: int | None = None
+    substation_online_count: int | None = None
+    substation_online_total: int | None = None
+    last_telemetry_at: datetime | None = None
+    live_telemetry_points: int = 0
+    data_freshness_seconds: float | None = None
+    simulator_status: str = "unknown"
+    backend_status: str = "online"
+    api_status: str = "healthy"

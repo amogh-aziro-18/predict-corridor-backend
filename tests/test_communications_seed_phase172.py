@@ -13,6 +13,7 @@ from app.utilities.communications.seed_catalog import (
 )
 from app.utilities.gas.seed_catalog import GAS_ASSET_IDS, GAS_ASSETS
 from app.utilities.power.seed_catalog import POWER_ASSET_IDS, POWER_ASSETS
+from app.utilities.road.seed_catalog import ROAD_ASSETS
 from app.utilities.water.seed_catalog import WATER_ASSETS
 
 EXPECTED_COMM_TYPES = {"edge_pop", "iot_gateway"}
@@ -98,10 +99,23 @@ def test_communications_seed_persists_assets_and_sensors() -> None:
 def test_communications_seed_idempotent_and_other_utilities_intact() -> None:
     first = seed_all()
     second = seed_all()
-    assert first["utilities"] == 4
-    assert second["utilities"] == 4
+    from app.utilities.airport.seed_catalog import AIRPORT_ASSETS
+    from app.utilities.buildings.seed_catalog import BUILDINGS_ASSETS
+    from app.utilities.rail.seed_catalog import RAIL_ASSETS
+    from app.utilities.renewables.seed_catalog import RENEWABLES_ASSETS
+
+    assert first["utilities"] == 9
+    assert second["utilities"] == 9
     expected_assets = (
-        len(WATER_ASSETS) + len(POWER_ASSETS) + len(GAS_ASSETS) + len(COMMUNICATIONS_ASSETS)
+        len(WATER_ASSETS)
+        + len(POWER_ASSETS)
+        + len(GAS_ASSETS)
+        + len(COMMUNICATIONS_ASSETS)
+        + len(ROAD_ASSETS)
+        + len(BUILDINGS_ASSETS)
+        + len(RENEWABLES_ASSETS)
+        + len(AIRPORT_ASSETS)
+        + len(RAIL_ASSETS)
     )
     assert first["assets"] == expected_assets
     assert second["assets"] == first["assets"]
@@ -117,6 +131,7 @@ def test_communications_seed_idempotent_and_other_utilities_intact() -> None:
         )
         assert db.query(Asset).filter(Asset.utility_kind == "gas").count() == len(GAS_ASSETS)
         assert db.query(Asset).filter(Asset.utility_kind == "communications").count() == 8
+        assert db.query(Asset).filter(Asset.utility_kind == "road").count() == len(ROAD_ASSETS)
         assert len(GAS_ASSETS) == 12
         assert {a.id for a in db.query(Asset).filter(Asset.utility_kind == "gas")} == set(
             GAS_ASSET_IDS

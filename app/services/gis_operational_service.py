@@ -125,7 +125,8 @@ class GisOperationalService:
         notes = [
             "Asset markers use real PostgreSQL registry latitude/longitude only.",
             "Zone markers are operational Delhi corridor anchors — not surveyed cadastral boundaries.",
-            "Health, status, and risk come from the asset registry (existing Water/Power state).",
+            "Health, status, and risk come from the asset registry "
+            "(Water/Power/Gas/Communications/Road/Buildings/Renewables/Airport when enabled).",
             "Open alert counts and work-order fields are joined from existing tables.",
             "Maintenance risk fields reuse stored registry risk / predicted_failure_days when present — GIS does not run ML.",
             f"Configured corridor context: {op.display_name} ({op.latitude}, {op.longitude}).",

@@ -90,21 +90,37 @@ class ResilienceAssessmentService:
         *,
         utility_kind: str | None = None,
         hours: int = 24,
+        include_zones: bool = True,
     ) -> ResilienceContextOut:
+        """
+        Compose corridor (+ optional per-zone) resilience assessments.
+
+        ``include_zones=False`` skips N+1 Open-Meteo/env calls per zone — used by
+        the diagnostic page under master-sim load. Zone UI then reuses corridor
+        weather/env context notes.
+        """
         kind = self._resolve_utility_kind(utility_kind)
         hours = max(1, min(int(hours), 168))
         now = datetime.now(timezone.utc)
 
         corridor = self.assess(zone_id=None, utility_kind=kind, hours=hours, assessed_at=now)
         zones: list[ResilienceAssessmentOut] = []
-        for zone in self._zones.list():
-            zones.append(
-                self.assess(
-                    zone_id=zone.id,
-                    utility_kind=kind,
-                    hours=hours,
-                    assessed_at=now,
+        if include_zones:
+            for zone in self._zones.list():
+                zones.append(
+                    self.assess(
+                        zone_id=zone.id,
+                        utility_kind=kind,
+                        hours=hours,
+                        assessed_at=now,
+                    )
                 )
+
+        note = _POC_NOTE
+        if not include_zones:
+            note = (
+                f"{_POC_NOTE} Per-zone weather/environment HTTP assessments skipped "
+                "for latency; zone rows reuse corridor context."
             )
 
         return ResilienceContextOut(
@@ -113,7 +129,7 @@ class ResilienceAssessmentService:
             forecast_hours=hours,
             corridor=corridor,
             zones=zones,
-            note=_POC_NOTE,
+            note=note,
         )
 
     def assess(

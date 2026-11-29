@@ -1,12 +1,22 @@
-﻿"""GET /compliance - placeholder."""
+﻿"""Phase H — thin operational compliance posture (not certified)."""
 
-from fastapi import APIRouter
+from __future__ import annotations
 
-from app.api.schemas.common import MessageResponse
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.api.deps import db_dep
+from app.api.schemas.compliance import CompliancePostureOut
+from app.services.compliance_posture_service import CompliancePostureService
 
 router = APIRouter()
 
 
-@router.get("/compliance", response_model=MessageResponse)
-def list_compliance() -> MessageResponse:
-    return MessageResponse(message="Compliance endpoint scaffold - not implemented in Sprint 1")
+@router.get("/compliance", response_model=CompliancePostureOut)
+def get_compliance_posture(db: Session = Depends(db_dep)) -> CompliancePostureOut:
+    """
+    Live-derived operational posture lenses for operators.
+
+    Not ISO/CPCB certificates, not audit scores, not a regulator evidence pack.
+    """
+    return CompliancePostureService(db).build_posture()

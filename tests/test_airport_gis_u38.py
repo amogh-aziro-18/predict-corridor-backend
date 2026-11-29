@@ -1,0 +1,58 @@
+"""U3.8 — Airport GIS layers (16 registry points, filterable)."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from fastapi.testclient import TestClient
+
+from app.db.seed import seed_all
+from app.main import app
+from app.utilities.airport.seed_catalog import AIRPORT_ASSET_IDS
+
+
+def test_gis_airport_layers_sixteen_assets_four_zones() -> None:
+    seed_all()
+    client = TestClient(app)
+    res = client.get("/api/gis/layers", params={"utility": "airport"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    features = body["assets"]["features"]
+    assert body["assets"]["meta"]["feature_count"] == 16
+    assert len(features) == 16
+    assert all(f["properties"]["utility_kind"] == "airport" for f in features)
+    assert {f["properties"]["asset_id"] for f in features} == set(AIRPORT_ASSET_IDS)
+
+    zones = Counter(f["properties"]["zone_id"] for f in features)
+    assert set(zones) == {"zone-a", "zone-b", "zone-c", "zone-d"}
+    assert all(zones[z] == 4 for z in zones)
+
+    types = {f["properties"]["asset_type"] for f in features}
+    assert types == {
+        "airfield_lighting",
+        "fuel_farm",
+        "terminal_hvac",
+        "apron_drainage",
+    }
+
+    for feat in features:
+        assert feat["geometry"]["type"] == "Point"
+        lon, lat = feat["geometry"]["coordinates"]
+        assert isinstance(lat, (int, float)) and isinstance(lon, (int, float))
+        assert 28.4 <= lat <= 28.8
+        assert 77.1 <= lon <= 77.4
+        assert feat["properties"]["coordinate_source"] == "postgresql_asset_registry"
+
+
+def test_gis_unfiltered_layers_include_airport() -> None:
+    seed_all()
+    client = TestClient(app)
+    body = client.get("/api/gis/layers").json()
+    utilities = {f["properties"]["utility_kind"] for f in body["assets"]["features"]}
+    assert "airport" in utilities
+    airport = [
+        f
+        for f in body["assets"]["features"]
+        if f["properties"]["utility_kind"] == "airport"
+    ]
+    assert len(airport) == 16

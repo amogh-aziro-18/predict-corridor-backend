@@ -8,9 +8,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.api.schemas.dashboard import (
+    AirportDashboardOut,
+    BuildingsDashboardOut,
     CommunicationsDashboardOut,
     GasDashboardOut,
     PowerDashboardOut,
+    RenewablesDashboardOut,
+    RoadDashboardOut,
     WaterDashboardOut,
 )
 from app.db.seed import seed_all
@@ -43,7 +47,17 @@ def test_corridor_dashboard_includes_water_power_gas_communications() -> None:
     assert res.status_code == 200, res.text
     body = res.json()
     kinds = {u["utility"] for u in body["utilities"]}
-    assert kinds == {"water", "power", "gas", "communications"}
+    assert kinds == {
+        "water",
+        "power",
+        "gas",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+        "rail",
+    }
     gas = next(u for u in body["utilities"] if u["utility"] == "gas")
     assert gas["overall_condition"] is not None
     assert isinstance(gas["overall_health"], (int, float))
@@ -52,10 +66,20 @@ def test_corridor_dashboard_includes_water_power_gas_communications() -> None:
     comm = next(u for u in body["utilities"] if u["utility"] == "communications")
     assert comm["overall_condition"] is not None
     assert isinstance(comm["asset_count"], int)
+    road = next(u for u in body["utilities"] if u["utility"] == "road")
+    assert road["overall_condition"] is not None
+    assert isinstance(road["asset_count"], int)
+    buildings = next(u for u in body["utilities"] if u["utility"] == "buildings")
+    assert buildings["overall_condition"] is not None
+    assert isinstance(buildings["asset_count"], int)
     assert "Gas" in body["explanation"] or "gas" in body["explanation"].lower()
     assert (
         "Communications" in body["explanation"]
         or "communications" in body["explanation"].lower()
+    )
+    assert (
+        "Buildings" in body["explanation"]
+        or "buildings" in body["explanation"].lower()
     )
     assert body["assessment_kind"] == "composed_utility_operational_posture"
 
@@ -182,6 +206,48 @@ def test_gas_unavailable_does_not_fabricate_values() -> None:
         utility="communications",
         api_status="healthy",
     )
+    # Isolate Road (corridor composition includes Road after Stage 7+) so live
+    # Road CRITICAL cannot change overall posture for this Gas-unavailable case.
+    road = RoadDashboardOut(
+        overall_health=97.0,
+        overall_condition="healthy",
+        critical_assets=0,
+        active_alerts=0,
+        zone_summary=[],
+        asset_count=8,
+        utility="road",
+        api_status="healthy",
+    )
+    buildings = BuildingsDashboardOut(
+        overall_health=96.0,
+        overall_condition="healthy",
+        critical_assets=0,
+        active_alerts=0,
+        zone_summary=[],
+        asset_count=16,
+        utility="buildings",
+        api_status="healthy",
+    )
+    renewables = RenewablesDashboardOut(
+        overall_health=96.0,
+        overall_condition="healthy",
+        critical_assets=0,
+        active_alerts=0,
+        zone_summary=[],
+        asset_count=12,
+        utility="renewables",
+        api_status="healthy",
+    )
+    airport = AirportDashboardOut(
+        overall_health=96.0,
+        overall_condition="healthy",
+        critical_assets=0,
+        active_alerts=0,
+        zone_summary=[],
+        asset_count=16,
+        utility="airport",
+        api_status="healthy",
+    )
 
     with (
         patch(
@@ -200,6 +266,22 @@ def test_gas_unavailable_does_not_fabricate_values() -> None:
             "app.services.dashboard_service.DashboardService.communications_dashboard",
             return_value=communications,
         ),
+        patch(
+            "app.services.dashboard_service.DashboardService.road_dashboard",
+            return_value=road,
+        ),
+        patch(
+            "app.services.dashboard_service.DashboardService.buildings_dashboard",
+            return_value=buildings,
+        ),
+        patch(
+            "app.services.dashboard_service.DashboardService.renewables_dashboard",
+            return_value=renewables,
+        ),
+        patch(
+            "app.services.dashboard_service.DashboardService.airport_dashboard",
+            return_value=airport,
+        ),
     ):
         body = client.get("/api/dashboard/corridor").json()
 
@@ -207,8 +289,8 @@ def test_gas_unavailable_does_not_fabricate_values() -> None:
     assert gas_snap["available"] is False
     assert gas_snap["posture"] == "UNAVAILABLE"
     assert gas_snap["api_status"] == "unreachable"
-    # Overall still derives from healthy Water/Power/Communications — not
-    # fabricated from Gas unavailability.
+    # Overall still derives from healthy peers — not fabricated from Gas
+    # unavailability.
     assert body["overall_posture"] == "HEALTHY"
     assert body["overall_posture"] != "UNAVAILABLE"
 

@@ -44,9 +44,10 @@ from app.services.weather_service import WeatherService
 
 _STATIC_METADATA_NOTE = (
     "Static seed/catalog metadata from the asset registry across enabled live "
-    "utilities (Water/Power/Gas/Communications when enabled). "
+    "utilities (Water/Power/Gas/Communications/Road/Buildings/Renewables/Airport/Rail "
+    "when enabled). "
     "Not live weather risk, flood probability, or weather-model output. "
-    "Weather does not mutate simulator telemetry."
+    "Weather does not mutate simulator telemetry or Renewables/Airport/Rail rule-based health."
 )
 
 
@@ -118,10 +119,10 @@ class WeatherImpactService:
     ) -> StaticAssetRiskMetadataOut:
         """
         Aggregate static weather_exposure / flood_risk labels for all enabled
-        live utilities in scope (Water/Power/Gas/Communications).
+        live utilities in scope (Water…Airport when enabled).
 
         Centroid weather signals remain utility-agnostic. This metadata is
-        planning context only — never used to mutate telemetry.
+        planning context only — never used to mutate telemetry or health.
         """
         enabled = get_settings().enabled_utility_kinds
         assets = []

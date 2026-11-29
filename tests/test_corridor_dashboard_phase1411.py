@@ -71,17 +71,31 @@ def test_corridor_dashboard_endpoint() -> None:
         "explanation"
     ].lower()
     kinds = {u["utility"] for u in body["utilities"]}
-    assert kinds == {"water", "power", "gas", "communications"}
+    assert kinds == {
+        "water",
+        "power",
+        "gas",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+        "rail",
+    }
     water = next(u for u in body["utilities"] if u["utility"] == "water")
     power = next(u for u in body["utilities"] if u["utility"] == "power")
     gas = next(u for u in body["utilities"] if u["utility"] == "gas")
     communications = next(
         u for u in body["utilities"] if u["utility"] == "communications"
     )
+    road = next(u for u in body["utilities"] if u["utility"] == "road")
+    buildings = next(u for u in body["utilities"] if u["utility"] == "buildings")
     assert water["overall_health"] is not None
     assert power["overall_condition"] is not None
     assert gas["overall_condition"] is not None
     assert communications["overall_condition"] is not None
+    assert road["overall_condition"] is not None
+    assert buildings["overall_condition"] is not None
     assert isinstance(body["total_assets"], int)
     assert isinstance(body["total_active_alerts"], int)
 

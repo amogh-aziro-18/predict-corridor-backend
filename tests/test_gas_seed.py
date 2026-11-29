@@ -170,18 +170,28 @@ def test_gas_utility_api_lists_all_four_zones() -> None:
         assert all(isinstance(c, (int, float)) for c in coords)
 
 def test_gas_seed_idempotent_no_duplicates() -> None:
+    from app.utilities.airport.seed_catalog import AIRPORT_ASSETS
+    from app.utilities.buildings.seed_catalog import BUILDINGS_ASSETS
     from app.utilities.communications.seed_catalog import COMMUNICATIONS_ASSETS
+    from app.utilities.rail.seed_catalog import RAIL_ASSETS
+    from app.utilities.renewables.seed_catalog import RENEWABLES_ASSETS
+    from app.utilities.road.seed_catalog import ROAD_ASSETS
 
     first = seed_all()
     second = seed_all()
 
-    assert first["utilities"] == 4
-    assert second["utilities"] == 4
+    assert first["utilities"] == 9
+    assert second["utilities"] == 9
     expected_assets = (
         len(WATER_ASSETS)
         + len(POWER_ASSETS)
         + len(GAS_ASSETS)
         + len(COMMUNICATIONS_ASSETS)
+        + len(ROAD_ASSETS)
+        + len(BUILDINGS_ASSETS)
+        + len(RENEWABLES_ASSETS)
+        + len(AIRPORT_ASSETS)
+        + len(RAIL_ASSETS)
     )
     assert first["assets"] == expected_assets
     assert second["assets"] == first["assets"]

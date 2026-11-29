@@ -119,6 +119,7 @@ class CrossUtilityImpactService:
                 "Impact uses explicit asset_dependencies edges only.",
                 "Dependent assets are marked potentially affected — not declared operationally failed.",
                 "No telemetry, alerts, work orders, or asset health were modified.",
+                "Illustrative POC dependency assumptions — not verified physical electrical topology.",
             ],
         }
 

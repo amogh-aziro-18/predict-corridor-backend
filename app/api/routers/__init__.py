@@ -7,6 +7,7 @@ from app.api.routers import (
     ai,
     alerts,
     assets,
+    chat,
     compliance,
     corridor,
     dashboard,
@@ -26,6 +27,15 @@ from app.api.routers import (
     power_maintenance_predictions,
     gas_forecasts,
     gas_maintenance_predictions,
+    road_forecasts,
+    buildings_forecasts,
+    buildings_maintenance_predictions,
+    renewables_forecasts,
+    renewables_maintenance_predictions,
+    airport_forecasts,
+    airport_maintenance_predictions,
+    rail_forecasts,
+    rail_maintenance_predictions,
     recommendations,
     reports,
     resilience,
@@ -60,9 +70,37 @@ def build_api_router() -> APIRouter:
     )
     api.include_router(gas_forecasts.router, tags=["predictions", "ml", "gas"])
     api.include_router(power_forecasts.router, tags=["predictions", "ml", "power"])
+    api.include_router(road_forecasts.router, tags=["predictions", "ml", "road"])
+    api.include_router(
+        buildings_forecasts.router, tags=["predictions", "ml", "buildings"]
+    )
+    api.include_router(
+        buildings_maintenance_predictions.router,
+        tags=["predictions", "ml", "buildings"],
+    )
+    api.include_router(
+        renewables_forecasts.router, tags=["predictions", "ml", "renewables"]
+    )
+    api.include_router(
+        renewables_maintenance_predictions.router,
+        tags=["predictions", "ml", "renewables"],
+    )
+    api.include_router(
+        airport_forecasts.router, tags=["predictions", "ml", "airport"]
+    )
+    api.include_router(
+        airport_maintenance_predictions.router,
+        tags=["predictions", "ml", "airport"],
+    )
+    api.include_router(rail_forecasts.router, tags=["predictions", "ml", "rail"])
+    api.include_router(
+        rail_maintenance_predictions.router,
+        tags=["predictions", "ml", "rail"],
+    )
     api.include_router(dashboard.router, tags=["dashboard"])
     api.include_router(kpis.router, tags=["kpis"])
     api.include_router(ai.router, tags=["ai"])
+    api.include_router(chat.router, tags=["chat"])
     api.include_router(agents.router, tags=["agents"])
     api.include_router(scenarios.router, tags=["scenarios"])
     api.include_router(simulations.router, tags=["simulations"])

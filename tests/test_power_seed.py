@@ -96,15 +96,28 @@ def test_power_seed_persists_utility_assets_sensors_and_zones() -> None:
 
 
 def test_power_seed_idempotent_no_duplicates() -> None:
+    from app.utilities.airport.seed_catalog import AIRPORT_ASSETS
+    from app.utilities.buildings.seed_catalog import BUILDINGS_ASSETS
     from app.utilities.communications.seed_catalog import COMMUNICATIONS_ASSETS
+    from app.utilities.rail.seed_catalog import RAIL_ASSETS
+    from app.utilities.renewables.seed_catalog import RENEWABLES_ASSETS
+    from app.utilities.road.seed_catalog import ROAD_ASSETS
 
     first = seed_all()
     second = seed_all()
 
-    assert first["utilities"] == 4
-    assert second["utilities"] == 4
+    assert first["utilities"] == 9
+    assert second["utilities"] == 9
     assert first["assets"] == (
-        len(WATER_ASSETS) + len(POWER_ASSETS) + 12 + len(COMMUNICATIONS_ASSETS)
+        len(WATER_ASSETS)
+        + len(POWER_ASSETS)
+        + 12
+        + len(COMMUNICATIONS_ASSETS)
+        + len(ROAD_ASSETS)
+        + len(BUILDINGS_ASSETS)
+        + len(RENEWABLES_ASSETS)
+        + len(AIRPORT_ASSETS)
+        + len(RAIL_ASSETS)
     )
     assert second["assets"] == first["assets"]
     assert first["sensors"] == second["sensors"]
@@ -146,7 +159,9 @@ def test_water_technicians_and_work_orders_unchanged_by_power_seed() -> None:
             wo = db.get(WorkOrder, item["id"])
             assert wo is not None
             assert wo.asset_id == item["asset_id"]
-            assert wo.utility == "water"
+            asset = db.get(Asset, item["asset_id"])
+            assert asset is not None
+            assert wo.utility == asset.utility_kind
     finally:
         db.close()
 

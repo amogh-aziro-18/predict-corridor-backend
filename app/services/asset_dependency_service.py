@@ -7,6 +7,10 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
+from app.db.seed.dependencies_catalog import (
+    ASSUMPTION_NOTE_BY_EDGE_ID,
+    DEPENDENCY_ASSUMPTION_DISCLAIMER,
+)
 from app.domain.models import Asset, AssetDependency
 from app.domain.repositories import AssetDependencyRepository, AssetRepository
 
@@ -77,7 +81,8 @@ class AssetDependencyService:
         return {
             "available": True,
             "message": (
-                "Explicit dependency edges loaded from asset_dependencies."
+                "Explicit dependency edges loaded from asset_dependencies. "
+                f"{DEPENDENCY_ASSUMPTION_DISCLAIMER}"
                 if has_edges
                 else "No explicit dependency edges configured for this asset."
             ),
@@ -103,6 +108,7 @@ class AssetDependencyService:
             "target_zone": target.zone_id,
             "dependency_type": edge.dependency_type,
             "enabled": edge.enabled,
+            "assumption_note": ASSUMPTION_NOTE_BY_EDGE_ID.get(edge.id),
         }
 
     def _endpoint_ref(self, edge: AssetDependency, *, endpoint: str) -> dict[str, Any]:

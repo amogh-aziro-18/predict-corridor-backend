@@ -24,6 +24,7 @@ def test_resilience_diagnostic_endpoint() -> None:
         "power",
         "gas",
         "communications",
+        "road",
         "environment",
         "weather",
         "operations",
@@ -36,6 +37,9 @@ def test_resilience_diagnostic_endpoint() -> None:
     assert "asset_count" in comm["metrics"]
     gas = next(s for s in body["slices"] if s["id"] == "gas")
     assert gas["kind"] == "operational"
+    road = next(s for s in body["slices"] if s["id"] == "road")
+    assert road["kind"] == "operational"
+    assert road["metrics"].get("utility_kind") == "road"
 
 
 def test_emergency_status_no_invention_from_empty() -> None:

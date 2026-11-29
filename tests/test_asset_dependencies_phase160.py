@@ -104,7 +104,9 @@ def test_list_dependencies_api(client: TestClient) -> None:
     assert edge["dependency_type"] == "supplies"
 
     power_only = client.get("/api/dependencies", params={"utility_kind": "power"}).json()
-    assert len(power_only) == EXPECTED_DEPENDENCY_COUNT  # all POC edges involve power
+    # Water→Airport (DEP-POC-013/014) have no Power endpoint; remaining 16 include U4.10 Rail.
+    assert len(power_only) == EXPECTED_DEPENDENCY_COUNT - 2
+    assert {e["id"] for e in power_only}.isdisjoint({"DEP-POC-013", "DEP-POC-014"})
 
     gas_targets = client.get(
         "/api/dependencies", params={"target_asset_id": "CMP-A-01"}
@@ -120,11 +122,22 @@ def test_get_dependencies_for_asset(client: TestClient) -> None:
     body = pump.json()
     assert body["available"] is True
     assert {d["asset_id"] for d in body["depends_on"]} == {"FDR-A-01"}
-    assert body["depended_by"] == []
+    # U3.10 — Water → Airport terminal (PMP-A-01 → TRM-A-01).
+    assert {d["asset_id"] for d in body["depended_by"]} == {"TRM-A-01"}
 
     feeder = client.get("/api/dependencies/FDR-A-01").json()
     dep_ids = {d["asset_id"] for d in feeder["depended_by"]}
-    assert dep_ids == {"PMP-A-01", "CMP-A-01", "POP-A-01"}
+    assert dep_ids == {
+        "PMP-A-01",
+        "CMP-A-01",
+        "POP-A-01",
+        "RD-A-01",
+        "HVAC-A-01",
+        "INV-A-01",
+        "TRM-A-01",
+        "TRAC-A-01",
+        "SIG-A-01",
+    }
     assert feeder["depends_on"] == []
 
     lonely = client.get("/api/dependencies/WTP-A-01")
@@ -152,7 +165,8 @@ def test_parameter_what_if_includes_dependencies(client: TestClient) -> None:
     deps = run.json()["dependencies"]
     assert deps["available"] is True
     assert {d["asset_id"] for d in deps["depends_on"]} == {"FDR-A-01"}
-    assert deps["depended_by"] == []
+    # U3.10 — Water → Airport terminal (PMP-A-01 → TRM-A-01).
+    assert {d["asset_id"] for d in deps["depended_by"]} == {"TRM-A-01"}
 
     no_edge = client.post(
         "/api/simulations/parameter-what-if",

@@ -272,7 +272,8 @@ def test_power_to_communications_supplies_edge_documented() -> None:
     assert edge["source_asset_id"] == "FDR-A-01"
     assert edge["target_asset_id"] == "POP-A-01"
     assert edge["dependency_type"] == DependencyType.SUPPLIES.value
-    assert EXPECTED_DEPENDENCY_COUNT == 4
+    assert EXPECTED_DEPENDENCY_COUNT >= 4
+    assert any(e["id"] == "DEP-POC-004" for e in DEPENDENCY_EDGES)
     # Catalog comment/docstring must mark POC assumption (file-level + edge comment).
     from pathlib import Path
 
@@ -283,6 +284,9 @@ def test_power_to_communications_supplies_edge_documented() -> None:
     for e in DEPENDENCY_EDGES:
         if str(e["source_asset_id"]).startswith(("POP-", "GW-")):
             raise AssertionError("Communications must not be a SUPPLIES source")
+        # Stage 7.1: Road remains dependent-only (never a SUPPLIES source).
+        if str(e["source_asset_id"]).startswith(("RD-", "JCT-")):
+            raise AssertionError("Road must not be a SUPPLIES source")
 
 
 def test_dependency_seeded_and_impact_traverses(client: TestClient) -> None:
@@ -357,7 +361,17 @@ def test_corridor_includes_four_live_utilities(client: TestClient) -> None:
     assert res.status_code == 200, res.text
     body = res.json()
     kinds = {u["utility"] for u in body["utilities"]}
-    assert kinds == {"water", "power", "gas", "communications"}
+    assert kinds == {
+        "water",
+        "power",
+        "gas",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+        "rail",
+    }
 
     comm = next(u for u in body["utilities"] if u["utility"] == "communications")
     assert comm["asset_count"] == len(COMMUNICATIONS_ASSET_IDS)

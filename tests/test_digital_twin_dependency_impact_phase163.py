@@ -63,9 +63,18 @@ def test_critical_projection_with_dependency_fdr_c() -> None:
         assert impact["source_zone"] == "zone-c"
         assert impact["projected_condition"] == "CRITICAL"
         ids = {a["asset_id"] for a in impact["affected_assets"]}
-        assert ids == {"PMP-C-01"}
-        assert impact["direct_impact_asset_ids"] == ["PMP-C-01"]
+        assert ids == {"PMP-C-01", "RD-C-01", "HVAC-C-01", "INV-C-01", "TRM-C-01"}
+        assert set(impact["direct_impact_asset_ids"]) == {
+            "PMP-C-01",
+            "RD-C-01",
+            "HVAC-C-01",
+            "INV-C-01",
+            "TRM-C-01",
+        }
         assert "water" in impact["affected_utilities"]
+        assert "buildings" in impact["affected_utilities"]
+        assert "renewables" in impact["affected_utilities"]
+        assert "airport" in impact["affected_utilities"]
         assert "zone-c" in impact["affected_zones"]
         assert impact["dependency_paths"]
         text = impact["explanation"].lower()
@@ -73,6 +82,13 @@ def test_critical_projection_with_dependency_fdr_c() -> None:
         assert "pmp-c-01" in text
         assert "will fail" not in text
         assert "zone c will fail" not in text
+        # Stage 7.4.1 honesty — illustrative POC disclaimer on Twin impact copy.
+        assert "illustrative poc" in text
+        assert "not verified" in text
+        note = str(impact.get("note") or "").lower()
+        assert "hypothetical" in note
+        assert "illustrative poc" in note
+        assert "dependent-only" in note or "dependent only" in note
     finally:
         db.close()
 
@@ -156,16 +172,40 @@ def test_multi_utility_dependency_fdr_a() -> None:
         impact = body["dependency_impact"]
         assert impact["assessed"] is True
         ids = {a["asset_id"] for a in impact["affected_assets"]}
-        assert ids == {"PMP-A-01", "CMP-A-01", "POP-A-01"}
+        assert ids == {
+            "PMP-A-01",
+            "CMP-A-01",
+            "POP-A-01",
+            "RD-A-01",
+            "HVAC-A-01",
+            "INV-A-01",
+            "TRM-A-01",
+        }
         utils = set(impact["affected_utilities"])
-        assert utils == {"gas", "water", "communications"}
+        assert utils == {
+            "gas",
+            "water",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
+        }
         by_id = {a["asset_id"]: a for a in impact["affected_assets"]}
         assert by_id["PMP-A-01"]["utility"] == "water"
         assert by_id["CMP-A-01"]["utility"] == "gas"
         assert by_id["POP-A-01"]["utility"] == "communications"
+        assert by_id["RD-A-01"]["utility"] == "road"
+        assert by_id["HVAC-A-01"]["utility"] == "buildings"
+        assert by_id["INV-A-01"]["utility"] == "renewables"
+        assert by_id["TRM-A-01"]["utility"] == "airport"
         assert by_id["PMP-A-01"]["zone"] == "zone-a"
         assert by_id["CMP-A-01"]["zone"] == "zone-a"
         assert by_id["POP-A-01"]["zone"] == "zone-a"
+        assert by_id["RD-A-01"]["zone"] == "zone-a"
+        assert by_id["HVAC-A-01"]["zone"] == "zone-a"
+        assert by_id["INV-A-01"]["zone"] == "zone-a"
+        assert by_id["TRM-A-01"]["zone"] == "zone-a"
     finally:
         db.close()
 
@@ -182,7 +222,7 @@ def test_simulation_does_not_mutate_operational_state() -> None:
         health_before = {
             a.id: a.health
             for a in db.query(Asset).filter(
-                Asset.id.in_(["FDR-A-01", "PMP-A-01", "CMP-A-01", "POP-A-01"])
+                Asset.id.in_(["FDR-A-01", "PMP-A-01", "CMP-A-01", "POP-A-01", "RD-A-01"])
             )
         }
         xu_before = [

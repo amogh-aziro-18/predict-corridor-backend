@@ -14,6 +14,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError, ValidationAppError
+from app.db.seed.dependencies_catalog import DEPENDENCY_ASSUMPTION_DISCLAIMER
 from app.domain.repositories import AssetRepository
 from app.domain.repositories.telemetry_repository import TelemetryRepository
 from app.scenarios.definitions import ScenarioKey, get_scenario
@@ -24,6 +25,14 @@ from app.services.parameter_simulation import (
     list_supported_parameters,
     nominal_from_profile,
     project_parameter,
+)
+
+# Twin dependency-impact honesty (Stage 7.4.1 / U1.10 / U2.10 / U3.10 / U4.10) — catalog disclaimer.
+_TWIN_DEPENDENCY_ASSUMPTION_TAIL = (
+    f"{DEPENDENCY_ASSUMPTION_DISCLAIMER} "
+    "Power → Road / Buildings / Renewables / Airport / Rail and Water → Airport edges are "
+    "illustrative POC assumptions; Road, Buildings, Renewables, Airport, and Rail are "
+    "dependent-only in this dependency configuration."
 )
 
 SUPPORTED_HORIZONS = (6, 12, 24, 48)
@@ -203,8 +212,15 @@ class OperationalSimulationService:
             "asset_type": baseline["asset_type"],
             "parameters": list_supported_parameters(baseline["utility"], metric_keys),
             "disclaimer": (
-                "Parameter what-if uses documented Water/Power/Gas/Communications threshold bands. "
-                "Not a physics-based digital twin. Unsupported parameters are marked unavailable."
+                "Parameter what-if uses documented Water/Power/Gas/Communications/Road/Buildings/"
+                "Renewables/Airport/Rail threshold bands. Not a physics-based digital twin. Road "
+                "projections are parameter threshold bands, not traffic microsimulation. Buildings "
+                "projections are POC BMS threshold bands, not life-safety certified. Renewables "
+                "projections are POC plant-threshold bands, not a certified plant / grid-code / "
+                "power-flow solver. Airport projections are POC airside-adjacent threshold bands, "
+                "not an airside / ICAO / fuel-physics solver. Rail projections are POC rail "
+                "threshold bands, not a traction-power-flow / interlocking / CENELEC / timetable "
+                "solver. Unsupported parameters are marked unavailable."
             ),
         }
 
@@ -238,7 +254,8 @@ class OperationalSimulationService:
         utility_kind = str(baseline["utility"]).lower()
         nominal_value = (
             nominal_from_profile(parameter, profile)
-            if utility_kind in {"gas", "communications"}
+            if utility_kind
+            in {"gas", "communications", "buildings", "renewables", "airport", "rail"}
             else None
         )
 
@@ -258,8 +275,11 @@ class OperationalSimulationService:
             "physics_based": False,
             "disclaimer": (
                 "Operational parameter scenario using documented Water/Power/Gas/"
-                "Communications threshold bands. Not a hydraulic / power-flow / gas-network / "
-                "telecom-physics solver. Live telemetry and simulator state are not modified."
+                "Communications/Road/Buildings/Renewables/Airport/Rail threshold bands. Not a "
+                "hydraulic / power-flow / gas-network / telecom-physics / traffic-flow / BMS / "
+                "plant / grid-code / airside / ICAO / fuel-physics / traction-power-flow / "
+                "interlocking / CENELEC / timetable solver. Live telemetry and "
+                "simulator state are not modified."
             ),
             "generated_at": datetime.now(timezone.utc),
             "status": "completed" if projection.available else "unavailable",
@@ -368,7 +388,8 @@ class OperationalSimulationService:
             "note": (
                 "Hypothetical potential dependency impact only — not a declared "
                 "multi-utility outage. No telemetry, alerts, work orders, or "
-                "recommendations were modified."
+                "recommendations were modified. "
+                f"{_TWIN_DEPENDENCY_ASSUMPTION_TAIL}"
             ),
         }
 
@@ -391,7 +412,8 @@ class OperationalSimulationService:
         if not affected:
             return (
                 f"No potential dependency impact identified for {source_id} — "
-                "no explicit outgoing supplies dependents."
+                "no explicit outgoing supplies dependents. "
+                f"{_TWIN_DEPENDENCY_ASSUMPTION_TAIL}"
             )
         phrases: list[str] = []
         for row in affected:
@@ -409,7 +431,8 @@ class OperationalSimulationService:
         return (
             f"Potential dependency impact identified for dependent {joined}. "
             "Hypothetical Digital Twin projection only — does not declare asset "
-            "or zone failure."
+            "or zone failure. "
+            f"{_TWIN_DEPENDENCY_ASSUMPTION_TAIL}"
         )
 
     def _latest_index(self, *, utility_kind: str) -> dict[str, dict[str, dict[str, Any]]]:

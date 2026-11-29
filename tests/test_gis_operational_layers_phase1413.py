@@ -52,7 +52,16 @@ def test_gis_layers_endpoint_returns_geojson() -> None:
         assert 77.1 <= lon <= 77.4
         props = feat["properties"]
         assert props["coordinate_source"] == "postgresql_asset_registry"
-        assert props["utility_kind"] in {"water", "power", "gas", "communications"}
+        assert props["utility_kind"] in {
+            "water",
+            "power",
+            "gas",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
+        }
         assert "health" in props
         assert "operational_severity" in props
         assert "open_alert_count" in props
@@ -64,6 +73,48 @@ def test_gis_layers_endpoint_returns_geojson() -> None:
     assert "gas" in utilities
     # Communications (Phase 17.10) seeds POP/GW assets on the live GIS layer.
     assert "communications" in utilities
+    # Road (Stage 4) seeds RD-* segments + JCT-* junctions with illustrative registry coords.
+    assert "road" in utilities
+    # Buildings (U1.8) seeds 16 ADM/HVAC/FIRE/UTIL points with illustrative registry coords.
+    assert "buildings" in utilities
+    # Renewables (U2.8) seeds 12 SOL/WT/INV points with illustrative registry coords.
+    assert "renewables" in utilities
+    # Airport (U3.8) seeds 16 RWY/FUEL/TRM/APR points with illustrative registry coords.
+    assert "airport" in utilities
+    road_feats = [
+        f for f in body["assets"]["features"] if f["properties"]["utility_kind"] == "road"
+    ]
+    assert len(road_feats) == 8
+    assert all(f["geometry"]["type"] == "Point" for f in road_feats)
+    road_types = {f["properties"]["asset_type"] for f in road_feats}
+    assert road_types == {"road_segment", "junction"}
+    assert {f["properties"]["zone_id"] for f in road_feats} == {
+        "zone-a",
+        "zone-b",
+        "zone-c",
+        "zone-d",
+    }
+    buildings_feats = [
+        f
+        for f in body["assets"]["features"]
+        if f["properties"]["utility_kind"] == "buildings"
+    ]
+    assert len(buildings_feats) == 16
+    assert all(f["geometry"]["type"] == "Point" for f in buildings_feats)
+    renewables_feats = [
+        f
+        for f in body["assets"]["features"]
+        if f["properties"]["utility_kind"] == "renewables"
+    ]
+    assert len(renewables_feats) == 12
+    assert all(f["geometry"]["type"] == "Point" for f in renewables_feats)
+    airport_feats = [
+        f
+        for f in body["assets"]["features"]
+        if f["properties"]["utility_kind"] == "airport"
+    ]
+    assert len(airport_feats) == 16
+    assert all(f["geometry"]["type"] == "Point" for f in airport_feats)
 
 
 def test_gis_layers_utility_filter() -> None:
@@ -72,18 +123,90 @@ def test_gis_layers_utility_filter() -> None:
     water = client.get("/api/gis/layers", params={"utility": "water"}).json()
     power = client.get("/api/gis/layers", params={"utility": "power"}).json()
     gas = client.get("/api/gis/layers", params={"utility": "gas"}).json()
+    communications = client.get(
+        "/api/gis/layers", params={"utility": "communications"}
+    ).json()
+    road = client.get("/api/gis/layers", params={"utility": "road"}).json()
+    buildings = client.get("/api/gis/layers", params={"utility": "buildings"}).json()
+    renewables = client.get("/api/gis/layers", params={"utility": "renewables"}).json()
+    airport = client.get("/api/gis/layers", params={"utility": "airport"}).json()
     assert all(f["properties"]["utility_kind"] == "water" for f in water["assets"]["features"])
     assert all(f["properties"]["utility_kind"] == "power" for f in power["assets"]["features"])
     assert all(f["properties"]["utility_kind"] == "gas" for f in gas["assets"]["features"])
+    assert all(
+        f["properties"]["utility_kind"] == "communications"
+        for f in communications["assets"]["features"]
+    )
+    assert all(f["properties"]["utility_kind"] == "road" for f in road["assets"]["features"])
+    assert all(
+        f["properties"]["utility_kind"] == "buildings"
+        for f in buildings["assets"]["features"]
+    )
+    assert all(
+        f["properties"]["utility_kind"] == "renewables"
+        for f in renewables["assets"]["features"]
+    )
+    assert all(
+        f["properties"]["utility_kind"] == "airport"
+        for f in airport["assets"]["features"]
+    )
     assert water["assets"]["meta"]["feature_count"] >= 1
     assert power["assets"]["meta"]["feature_count"] >= 1
     assert gas["assets"]["meta"]["feature_count"] == 12
+    assert communications["assets"]["meta"]["feature_count"] >= 1
+    assert road["assets"]["meta"]["feature_count"] == 8
+    assert buildings["assets"]["meta"]["feature_count"] == 16
+    assert renewables["assets"]["meta"]["feature_count"] == 12
+    assert airport["assets"]["meta"]["feature_count"] == 16
     assert {f["properties"]["zone_id"] for f in gas["assets"]["features"]} == {
         "zone-a",
         "zone-b",
         "zone-c",
         "zone-d",
     }
+    assert {f["properties"]["zone_id"] for f in road["assets"]["features"]} == {
+        "zone-a",
+        "zone-b",
+        "zone-c",
+        "zone-d",
+    }
+    assert {f["properties"]["zone_id"] for f in buildings["assets"]["features"]} == {
+        "zone-a",
+        "zone-b",
+        "zone-c",
+        "zone-d",
+    }
+    assert {f["properties"]["zone_id"] for f in renewables["assets"]["features"]} == {
+        "zone-a",
+        "zone-b",
+        "zone-c",
+        "zone-d",
+    }
+    assert {f["properties"]["zone_id"] for f in airport["assets"]["features"]} == {
+        "zone-a",
+        "zone-b",
+        "zone-c",
+        "zone-d",
+    }
+    assert {f["properties"]["asset_type"] for f in road["assets"]["features"]} == {
+        "road_segment",
+        "junction",
+    }
+    assert {f["properties"]["asset_type"] for f in renewables["assets"]["features"]} == {
+        "solar_array",
+        "wind_turbine",
+        "inverter_station",
+    }
+    assert {f["properties"]["asset_type"] for f in airport["assets"]["features"]} == {
+        "airfield_lighting",
+        "fuel_farm",
+        "terminal_hvac",
+        "apron_drainage",
+    }
+    assert all(f["geometry"]["type"] == "Point" for f in road["assets"]["features"])
+    assert all(f["geometry"]["type"] == "Point" for f in buildings["assets"]["features"])
+    assert all(f["geometry"]["type"] == "Point" for f in renewables["assets"]["features"])
+    assert all(f["geometry"]["type"] == "Point" for f in airport["assets"]["features"])
 
 
 def test_discovery_mentions_layers() -> None:

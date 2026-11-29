@@ -137,10 +137,20 @@ def test_fdr_a_critical_water_and_gas_one_exposure() -> None:
         assert exp is not None
         assert exp.available is True
         assert exp.source_asset_ids == ["FDR-A-01"]
-        assert set(exp.affected_utilities) == {"gas", "water", "communications"}
+        assert set(exp.affected_utilities) == {
+            "gas",
+            "water",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+        }
         assert "PMP-A-01" in exp.affected_asset_ids
         assert "CMP-A-01" in exp.affected_asset_ids
         assert "POP-A-01" in exp.affected_asset_ids
+        assert "RD-A-01" in exp.affected_asset_ids
+        assert "HVAC-A-01" in exp.affected_asset_ids
+        assert "INV-A-01" in exp.affected_asset_ids
         assert len(exp.sources) == 1
         summary = (body.situation_summary or "").lower()
         assert "water" in summary
@@ -179,17 +189,29 @@ def test_existing_corridor_aggregation_fields_unchanged() -> None:
         body = DashboardService(db).corridor_dashboard()
         assert body.assessment_kind == "composed_utility_operational_posture"
         kinds = {u.utility for u in body.utilities}
-        assert kinds == {"water", "power", "gas", "communications"}
+        assert kinds == {
+            "water",
+            "power",
+            "gas",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
+            "rail",
+        }
         water = next(u for u in body.utilities if u.utility == "water")
         power = next(u for u in body.utilities if u.utility == "power")
         gas = next(u for u in body.utilities if u.utility == "gas")
         communications = next(
             u for u in body.utilities if u.utility == "communications"
         )
+        buildings = next(u for u in body.utilities if u.utility == "buildings")
         assert water.overall_health is not None
         assert power.overall_condition is not None
         assert gas.overall_condition is not None
         assert communications.overall_condition is not None
+        assert buildings.overall_condition is not None
         assert isinstance(body.total_assets, int)
         assert isinstance(body.total_active_alerts, int)
         assert isinstance(body.total_critical_assets, int)

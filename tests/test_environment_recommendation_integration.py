@@ -540,7 +540,7 @@ def test_recommendation_api_integration_with_stub(
         return drafts
 
     monkeypatch.setattr(RecommendationService, "_drafts", _drafts_with_env)
-    response = client.get("/api/recommendations")
+    response = client.get("/api/recommendations", params={"mode": "full"})
     assert response.status_code == 200
     env_recs = [r for r in response.json() if r.get("source") == "environment"]
     assert env_recs

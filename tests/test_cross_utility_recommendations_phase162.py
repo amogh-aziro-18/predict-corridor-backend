@@ -229,27 +229,40 @@ def test_recommendations_api_includes_cross_utility() -> None:
 
 
 def test_ois_consumes_impact_not_duplicate_graph() -> None:
-    """Direct OIS call still yields one draft; disabled edge suppresses it."""
+    """Direct OIS call still yields one draft; no enabled dependents suppress it.
+
+    FDR-C-01 has multiple outgoing SUPPLIES edges in the current catalog
+    (DEP-POC-003 → PMP-C-01 and Stage 7.1 DEP-POC-006 → RD-C-01). Disabling
+    only the Water edge is insufficient — all outgoing SUPPLIES must be off
+    for the no-draft assertion.
+    """
     seed_all()
     db = SessionLocal()
     try:
         _ensure_supplies_edge(db, source_asset_id="FDR-C-01", target_asset_id="PMP-C-01")
+        _ensure_supplies_edge(db, source_asset_id="FDR-C-01", target_asset_id="RD-C-01")
         _set_profile_condition(db, "FDR-C-01", "critical")
         drafts = OperationalIntelligenceService(db).cross_utility_dependency_rules()
         hits = [d for d in drafts if d.affected_asset == "FDR-C-01"]
+        # One draft per source even with multiple dependents (Water + Road).
         assert len(hits) == 1
         assert hits[0].rule_code == "cross_utility_dependency_impact"
 
-        # Disable the FDR-C → PMP-C edge — no dependents → no draft.
+        # Disable every outgoing SUPPLIES edge from FDR-C — no dependents → no draft.
         edges = (
             db.query(AssetDependency)
             .filter(
                 AssetDependency.source_asset_id == "FDR-C-01",
-                AssetDependency.target_asset_id == "PMP-C-01",
+                AssetDependency.dependency_type == "supplies",
             )
             .all()
         )
-        assert edges
+        assert edges, "Expected FDR-C-01 outgoing SUPPLIES edges in catalog"
+        assert {e.target_asset_id for e in edges} >= {
+            "PMP-C-01",
+            "RD-C-01",
+            "HVAC-C-01",
+        }
         for e in edges:
             e.enabled = False
             db.add(e)

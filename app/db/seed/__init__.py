@@ -1,4 +1,4 @@
-"""Database seed entrypoint — corridor, zones, water/power/gas/communications utilities, assets, sensors, technicians, work orders."""
+"""Database seed entrypoint — corridor, zones, water/power/gas/communications/road/buildings/renewables/airport/rail utilities, assets, sensors, technicians, work orders."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ from app.domain.models import (
     WorkOrder,
     Zone,
 )
+from app.utilities.airport import metrics as airport_metrics
+from app.utilities.airport.seed_catalog import AIRPORT_ASSETS, AIRPORT_UTILITY
+from app.utilities.buildings import metrics as buildings_metrics
+from app.utilities.buildings.seed_catalog import BUILDINGS_ASSETS, BUILDINGS_UTILITY
 from app.utilities.communications import metrics as communications_metrics
 from app.utilities.communications.seed_catalog import (
     COMMUNICATIONS_ASSETS,
@@ -33,7 +37,13 @@ from app.utilities.gas import metrics as gas_metrics
 from app.utilities.gas.seed_catalog import GAS_ASSETS, GAS_UTILITY
 from app.utilities.power import metrics as power_metrics
 from app.utilities.power.seed_catalog import POWER_ASSETS, POWER_UTILITY
+from app.utilities.rail import metrics as rail_metrics
+from app.utilities.rail.seed_catalog import RAIL_ASSETS, RAIL_UTILITY
 from app.utilities.registry import bootstrap_plugins
+from app.utilities.renewables import metrics as renewables_metrics
+from app.utilities.renewables.seed_catalog import RENEWABLES_ASSETS, RENEWABLES_UTILITY
+from app.utilities.road import metrics as road_metrics
+from app.utilities.road.seed_catalog import ROAD_ASSETS, ROAD_UTILITY
 from app.utilities.water import metrics as water_metrics
 from app.utilities.water.seed_catalog import CORRIDOR, WATER_ASSETS, WATER_UTILITY, ZONES
 
@@ -43,7 +53,18 @@ logger = get_logger(__name__)
 def _zone_utility_kinds(base: list[str]) -> list[str]:
     """Preserve catalog kinds and ensure live utility kinds are associated."""
     kinds: list[str] = []
-    for kind in [*base, "water", "power", "gas", "communications"]:
+    for kind in [
+        *base,
+        "water",
+        "power",
+        "gas",
+        "communications",
+        "road",
+        "buildings",
+        "renewables",
+        "airport",
+        "rail",
+    ]:
         if kind not in kinds:
             kinds.append(kind)
     return kinds
@@ -100,12 +121,28 @@ def _merge_asset_and_sensors(
 def seed_all(*, reset_water_assets: bool = False) -> dict[str, int]:
     """
     Idempotent seed of corridor reference data
-    (Water + Power + Gas + Communications foundation).
+    (Water + Power + Gas + Communications + Road + Buildings + Renewables + Airport
+    + Rail foundation).
 
     Uses merge/upsert semantics so re-running is safe.
     Work-order seed rows are insert-if-missing only (lifecycle preserved).
+
+    Seed always upserts foundation records for all nine utilities regardless of
+    ENABLED_UTILITIES (plugin registration remains config-gated separately).
     """
-    bootstrap_plugins(["water", "power", "gas", "communications"])
+    bootstrap_plugins(
+        [
+            "water",
+            "power",
+            "gas",
+            "communications",
+            "road",
+            "buildings",
+            "renewables",
+            "airport",
+            "rail",
+        ]
+    )
     db = SessionLocal()
     counts = {
         "corridors": 0,
@@ -179,7 +216,52 @@ def seed_all(*, reset_water_assets: bool = False) -> dict[str, int]:
                 enabled=COMMUNICATIONS_UTILITY["enabled"],
             )
         )
-        counts["utilities"] = 4
+        db.merge(
+            Utility(
+                id=ROAD_UTILITY["id"],
+                corridor_id=CORRIDOR["id"],
+                kind=ROAD_UTILITY["kind"],
+                name=ROAD_UTILITY["name"],
+                enabled=ROAD_UTILITY["enabled"],
+            )
+        )
+        db.merge(
+            Utility(
+                id=BUILDINGS_UTILITY["id"],
+                corridor_id=CORRIDOR["id"],
+                kind=BUILDINGS_UTILITY["kind"],
+                name=BUILDINGS_UTILITY["name"],
+                enabled=BUILDINGS_UTILITY["enabled"],
+            )
+        )
+        db.merge(
+            Utility(
+                id=RENEWABLES_UTILITY["id"],
+                corridor_id=CORRIDOR["id"],
+                kind=RENEWABLES_UTILITY["kind"],
+                name=RENEWABLES_UTILITY["name"],
+                enabled=RENEWABLES_UTILITY["enabled"],
+            )
+        )
+        db.merge(
+            Utility(
+                id=AIRPORT_UTILITY["id"],
+                corridor_id=CORRIDOR["id"],
+                kind=AIRPORT_UTILITY["kind"],
+                name=AIRPORT_UTILITY["name"],
+                enabled=AIRPORT_UTILITY["enabled"],
+            )
+        )
+        db.merge(
+            Utility(
+                id=RAIL_UTILITY["id"],
+                corridor_id=CORRIDOR["id"],
+                kind=RAIL_UTILITY["kind"],
+                name=RAIL_UTILITY["name"],
+                enabled=RAIL_UTILITY["enabled"],
+            )
+        )
+        counts["utilities"] = 9
 
         if reset_water_assets:
             db.execute(delete(Asset).where(Asset.utility_kind == "water"))
@@ -214,6 +296,46 @@ def seed_all(*, reset_water_assets: bool = False) -> dict[str, int]:
                 db,
                 item=item,
                 metrics_for_type=communications_metrics.metrics_for_asset_type,
+                counts=counts,
+            )
+
+        for item in ROAD_ASSETS:
+            _merge_asset_and_sensors(
+                db,
+                item=item,
+                metrics_for_type=road_metrics.metrics_for_asset_type,
+                counts=counts,
+            )
+
+        for item in BUILDINGS_ASSETS:
+            _merge_asset_and_sensors(
+                db,
+                item=item,
+                metrics_for_type=buildings_metrics.metrics_for_asset_type,
+                counts=counts,
+            )
+
+        for item in RENEWABLES_ASSETS:
+            _merge_asset_and_sensors(
+                db,
+                item=item,
+                metrics_for_type=renewables_metrics.metrics_for_asset_type,
+                counts=counts,
+            )
+
+        for item in AIRPORT_ASSETS:
+            _merge_asset_and_sensors(
+                db,
+                item=item,
+                metrics_for_type=airport_metrics.metrics_for_asset_type,
+                counts=counts,
+            )
+
+        for item in RAIL_ASSETS:
+            _merge_asset_and_sensors(
+                db,
+                item=item,
+                metrics_for_type=rail_metrics.metrics_for_asset_type,
                 counts=counts,
             )
 
@@ -273,7 +395,7 @@ def seed_all(*, reset_water_assets: bool = False) -> dict[str, int]:
             # If the seed WO already exists, leave lifecycle / assignment untouched.
             counts["work_orders"] += 1
 
-        # Dependencies require Water/Power/Gas assets already merged above.
+        # Dependencies require peer utility assets already merged above (Buildings edges later).
         for item in DEPENDENCY_EDGES:
             source = db.get(Asset, item["source_asset_id"])
             target = db.get(Asset, item["target_asset_id"])

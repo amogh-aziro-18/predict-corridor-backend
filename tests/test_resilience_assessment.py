@@ -766,7 +766,7 @@ def test_recommendation_api_includes_resilience_source(
         return self._intel.resilience_rules(resilience_service=stub)
 
     monkeypatch.setattr(RecommendationService, "_drafts", _drafts)
-    response = client.get("/api/recommendations")
+    response = client.get("/api/recommendations", params={"mode": "full"})
     assert response.status_code == 200
     res = [r for r in response.json() if r.get("source") == "resilience"]
     assert res
